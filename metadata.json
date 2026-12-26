@@ -1,0 +1,6 @@
+{
+  "name": "Discover Invest — Finishing AI ERP",
+  "description": "AI-driven unified ERP and financial control system for the Finishing Department: timesheets, catering cross-validation, transport logistics, M-29 materials, RBP 9720 amortization, and inter-object reconciliation.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

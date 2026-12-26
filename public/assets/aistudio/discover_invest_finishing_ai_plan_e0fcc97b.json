@@ -1,0 +1,494 @@
+{
+  "project_meta": {
+    "title_uz": "Пардозлаш бўлимининг AI бошқарувидаги ягона электрон тизими",
+    "title_en": "Finishing Department AI-Driven Unified ERP & Financial Control System",
+    "organization": "Discover Invest",
+    "department": "Пардозлаш бўлими (Finishing Department) & Молиявий бўлим (Financial Department)",
+    "version": "1.0.0",
+    "date": "2026-12-26",
+    "status": "Architecture & Specification Approved",
+    "document_type": "Comprehensive Project & Financial Architecture Plan",
+    "target_users": [
+      "Бригадирлар (Foremen)",
+      "Кадрлар бўлими (HR Officers)",
+      "Масъул иш юритувчилар (Site Work Coordinators)",
+      "Масъул иш бошқарувчилар (Site Superintendents / Project Managers)",
+      "Бўлим бошлиғи ўринбосари (Deputy Head of Department)",
+      "Молиявий бўлим ва ПЭО (Financial Department & Cost Controllers)",
+      "Бошқарув ва Топ-менежмент (Executive Board / CFO)"
+    ]
+  },
+  "executive_summary": {
+    "problem_statement": "Қурилишда пардозлаш (отделка) ишлари бўйича харажатларнинг тарқоқлиги, табелларда 'ўлик жонлар' (сохта ишчилар), овқат ва транспорт буюртмаларидаги асоссиз ортиқча сарфлар, сметадан ташқари материал сарфи ҳамда объектлараро ўзаро ҳисоб-китобларнинг кечикиши оқибатида юзага келадиган молиявий йўқотишлар.",
+    "solution_overview": "Маълумотларни даладан йиғиш (1-босқич), масъуллар томонидан назорат қилиш (2-босқич), 6 та муҳим йўналишни автоматлаштириш (3-босқич) ва барчасини марказий AI аналитик ядросига боғлаш орқали компания бюджети устидан 100% шаффоф назорат ўрнатиш.",
+    "core_kpi_impact": {
+      "labor_cost_leakage_reduction": "-15% to -20% (сохта табелларни бартараф этиш ҳисобига)",
+      "catering_transport_waste_reduction": "-18% to -25% (табель билан мажбурий кросс-валидация ҳисобига)",
+      "material_overconsumption_reduction": "-10% to -12% (норматив смета ва М-29 лимити орқали)",
+      "reconciliation_speed": "15 кундан 1 кунгача (автоматлашган 3-Way Matching)",
+      "financial_reporting_latency": "Реал вақт (T+0 кунлик дашборд)"
+    }
+  },
+  "system_architecture": {
+    "architecture_pattern": "Modular Micro-Services & Clean Architecture with Event-Driven Integration",
+    "components": {
+      "field_client": {
+        "type": "Mobile-First Responsive PWA & Telegram WebApp",
+        "tech_stack": "React 19 / Vite / Tailwind CSS / Lucide Icons",
+        "features": "Офлайн-режимда ишлаш, тезкор формалар, фото-фиксация, QR-код сканери, локация (GPS) текшируви."
+      },
+      "management_portal": {
+        "type": "Executive Web Dashboard",
+        "tech_stack": "Next.js 15 (App Router) / React / Shadcn UI / TanStack Table / Recharts / Apache ECharts",
+        "features": "Кўп ўлчамли филтрлар, объектлар бўйича план-факт таҳлили, роллар бошқаруви, интерактив ҳисоботлар."
+      },
+      "backend_api": {
+        "type": "High-Performance REST & WebSocket Service",
+        "tech_stack": "Python FastAPI / Pydantic v2 / SQLAlchemy 2.0 (Async) / Celery / Redis",
+        "features": "Бизнес-логика, транзакцион назорат, хужжат айланиши (Workflow State Machine), ролли хавфсизлик (RBAC)."
+      },
+      "ai_analytics_engine": {
+        "type": "Central Intelligence & Anomaly Detection Hub",
+        "tech_stack": "Python / Scikit-learn (Isolation Forest) / Pandas / NumPy / OpenAI or DeepSeek API",
+        "features": "Кросс-солиштирув, аномалияларни аниқлаш, харажат прогнози, автоматлаштирилган молиявий хулосалар генерацияси."
+      },
+      "database_storage": {
+        "rdbms": "PostgreSQL 16 (мураккаб молиявий транзакциялар ва реляциялар учун)",
+        "cache_message_broker": "Redis 7 (кеш, сессиялар, Celery навбатлари, реал вақт огоҳлантиришлари)",
+        "file_storage": "MinIO / S3 (фото-ҳисоботлар, табель ҳужжатлари, имзоланган актлар)"
+      },
+      "enterprise_integration": {
+        "erp_integration": "1C:Предприятие 8.3 / 1C:ERP (REST OData / SOAP орқали ФОТ, ТМЦ, ТТН, Акт сверка синхронизацияси)",
+        "notification_channels": "Telegram Corporate Bot, SMS Gateway, Email Alerting"
+      }
+    }
+  },
+  "roles_and_access_control": [
+    {
+      "role": "BRIGADIR",
+      "name_uz": "Бригадир (Foreman)",
+      "level": "1-босқич: Киритиш",
+      "devices": "Смартфон (PWA / Telegram WebApp)",
+      "permissions": [
+        "Ўз объекти бўйича кунлик ишчилар сони ва рўйхатини бериш",
+        "Овқат буюртмасини соат 10:00 гача шакллантириш",
+        "Транспорт эҳтиёжини киритиш",
+        "Керакли материаллар номи ва ҳажмини киритиш",
+        "Бажарилган иш ҳажми бўйича фотоҳисобот юклаш"
+      ]
+    },
+    {
+      "role": "HR_OFFICER",
+      "name_uz": "Кадрлар бўлими (HR Specialist)",
+      "level": "2-босқич: Назорат",
+      "devices": "Веб-панель / Компьютер",
+      "permissions": [
+        "Барча объектлар бўйича электрон табелни текшириш ва тасдиқлаш",
+        "Ишчиларнинг шахсини, паспортини, бригадага бириктирилганлигини верификация қилиш",
+        "Иш вақти нормалари ва давоматни 1С:ЗУП билан синхронизация қилиш"
+      ]
+    },
+    {
+      "role": "WORK_COORDINATOR",
+      "name_uz": "Масъул иш юритувчи (Site Work Coordinator)",
+      "level": "2-босқич: Назорат",
+      "devices": "Планшет / Веб-панель",
+      "permissions": [
+        "Бригадирлар берган овқат буюртмаларини фактдаги ишчилар сони билан солиштириб тасдиқлаш",
+        "Кейтеринг компаниясига умумий буюртмани жўнатиш",
+        "Овқат тарқатилиши устидан дала назоратини олиб бориш"
+      ]
+    },
+    {
+      "role": "SITE_SUPERINTENDENT",
+      "name_uz": "Масъул иш бошқарувчи (Site Superintendent / Прораб)",
+      "level": "2-босқич: Назорат",
+      "devices": "Планшет / Веб-панель",
+      "permissions": [
+        "Бригадирларнинг транспорт буюртмаларини тасдиқлаш ва логистикани тақсимлаш",
+        "Материалларга бўлган буюртмаларни смета ва омбор қолдиғи асосида тасдиқлаш",
+        "Объектда кунлик бажарилган иш ҳажмларини тасдиқлаш"
+      ]
+    },
+    {
+      "role": "DEPUTY_HEAD_OF_DEPT",
+      "name_uz": "Бўлим бошлиғи ўринбосари (Deputy Head of Department)",
+      "level": "2-босқич: Назорат ва Стратегик тасдиқ",
+      "devices": "Веб-панель / Ноутбук",
+      "permissions": [
+        "РБП (Келажак давр харажатлари) сметаси ва ҳисобдан чиқариш (списание) графигини тасдиқлаш",
+        "Объектлар билан ўзаро ҳисоб-китоб солиштирмалари (Акт сверки)ни кўриб чиқиш ва тасдиқлаш",
+        "Молиявий аномалиялар ва лимитлардан оғишларни кўриб чиқиш, изоҳлаш ва ҳал қилиш"
+      ]
+    },
+    {
+      "role": "FINANCE_AND_CFO",
+      "name_uz": "Молия бўлими ва Раҳбарият (Finance & CFO)",
+      "level": "Марказий Бошқарув ва Молиявий Аудит",
+      "devices": "Веб-панель (Executive Dashboard)",
+      "permissions": [
+        "Тўлиқ молиявий ҳисоботлар, таннарх таҳлили, маржиналлик мониторинги",
+        "AI хавф-хатар (Fraud & Leakage) огоҳлантиришларини мониторинг қилиш",
+        "1C тизимига якуний бухгалтерия проводкаларини экспорт қилиш",
+        "Лимитлар, нормативлар ва нарх сиёсатини бошқариш"
+      ]
+    }
+  ],
+  "modules_specification": [
+    {
+      "id": "MOD_01_TABEL",
+      "title_uz": "Табель (Ишчиларни электрон ҳисобга олиш)",
+      "input_source": "Барча ходимлар электрон тизим (GPS/биометрия/QR ёки бригадир киритиши) орқали ҳисобга олинади",
+      "controller": "Кадрлар бўлими (HR) назорати",
+      "automated_direction": "Табель ишчиларни электрон ҳисобга олиш ва ФОТ ҳисоб-китоби",
+      "business_rules": [
+        "Ҳар бир ходим ягона табель рақами (ID/ПИНФЛ) ва касбий классификаторига эга бўлиши шарт.",
+        "Бригадир соат 09:00 гача ишчилар рўйхатини юборади, HR соат 11:00 гача тасдиқлайди.",
+        "Иш вақти турлари: Кундузги (Я), Тунги (Н), Байрам (РВ), Овертайм (С)."
+      ],
+      "financial_logic": {
+        "cost_type": "Тўғридан-тўғри меҳнат харажатлари (Direct Labor Cost - ФОТ)",
+        "formula": "FOT_total = SUM(Ishlagan_soat * Soatlik_stavka) + Premial_fond",
+        "integration": "1С:ЗУП тизими билан тўлиқ синхронизация."
+      }
+    },
+    {
+      "id": "MOD_02_FOOD",
+      "title_uz": "Овқат буюртмалари (Кейтеринг таъминоти)",
+      "input_source": "Бригадирлар объект ва ишчилар сонини киритади",
+      "controller": "Масъул иш юритувчи",
+      "automated_direction": "Овқат буюртмалари ва кейтеринг харажатлари ҳисоби",
+      "business_rules": [
+        "Буюртма бериш вақти: Ҳар куни соат 10:00 гача қатъий белгиланади.",
+        "Тасдиқланган порциялар сони 1-модулдаги тасдиқланган ишчилар сонидан ошмаслиги шарт."
+      ],
+      "financial_logic": {
+        "cost_type": "Ишчиларни ижтимоий таъминлаш харажатлари (Direct Overhead Cost)",
+        "formula": "Food_Cost = Portsiya_soni * 1_portsiya_narxi",
+        "cross_validation_formula": "Delta_food = Buyurtma_soni - Tabel_fakt_ishchilar_soni",
+        "fraud_prevention": "Агар Delta_food > 0 бўлса, ортиқча порциялар автоматик қисқартирилади ёки иш юритувчи изоҳи талаб қилинади."
+      }
+    },
+    {
+      "id": "MOD_03_TRANSPORT",
+      "title_uz": "Транспорт буюртмалари (Логистика таъминоти)",
+      "input_source": "Бригадирлар объект ва ишчилар сони, маршрут ҳамда юк ҳажмини киритади",
+      "controller": "Масъул иш бошқарувчи",
+      "automated_direction": "Транспорт буюртмалари, ёқилғи ва логистика ҳисоби",
+      "business_rules": [
+        "Транспорт тури талаб этилаётган сиғимга қараб тизим томонидан тавсия қилинади (Дамас: 1-7 киши, Исузу: 8-28 киши, Автобус: 29+ киши).",
+        "Бир нечта яқин объектлар учун маршрутларни бирлаштириш (Route Pooling) алгоритми қўлланилади."
+      ],
+      "financial_logic": {
+        "cost_type": "Логистика ва транспорт харажатлари (Logistics Overhead)",
+        "formula": "Transport_Cost = Reyslar_soni * Reys_tarifi + Kutish_vaqti_jarimasi",
+        "optimization_metric": "Sigim_samaradorligi = Fakt_ishchilar_soni / Transport_orinlar_soni (мақсад >= 85%)"
+      }
+    },
+    {
+      "id": "MOD_04_MATERIALS",
+      "title_uz": "Сарф қилинадиган материалларга буюртмалар (ТМЦ / Смета)",
+      "input_source": "Бригадирлар керакли материаллар номи, тури ва ҳажмини киритади",
+      "controller": "Иш бошқарувчи буюртмани текширади ва тасдиқлайди",
+      "automated_direction": "Сарф қилинадиган материалларга буюртмалар ва омбор ҳисоби",
+      "business_rules": [
+        "Барча материаллар Discover Invest ягона номенклатура коди (SKU) бўйича танланади.",
+        "Буюртма объектнинг тасдиқланган сметаси ва лимитно-заборная картаси (М-29) билан автоматик боғланади."
+      ],
+      "financial_logic": {
+        "cost_type": "Тўғридан-тўғри материал харажатлари (Direct Material Cost)",
+        "formula": "Material_Cost = SUM(Miqdor * Birlik_narx)",
+        "variance_analysis": {
+          "standard_norm": "Normativ_miqdor = Bajarilgan_yuza_m2 * Smeta_normasi_kg_m2",
+          "variance": "Variance_delta = Fakt_sarf - Normativ_miqdor",
+          "threshold_alert": "Агар Variance_delta > +5% бўлса: Сариқ огоҳлантириш; Агар > +15% бўлса: Қизил тўсиқ ва ПЭО тасдиғи талаб этилади."
+        }
+      }
+    },
+    {
+      "id": "MOD_05_RBP",
+      "title_uz": "РБП (Келажак давр харажатлари / Расходы будущих периодов)",
+      "input_source": "Иш бошқарувчилар объектидан келиб чиқиб киритилади (ускуналар, мобилизация, ҳавозалар)",
+      "controller": "Бўлим бошлиғи ўринбосари назорати ва тасдиғи",
+      "automated_direction": "РБП (келажак давр учун харажатлар)ни ҳисобга олиш ва амортизация қилиш",
+      "business_rules": [
+        "Ҳисоб счётлари: Ўзбекистон БҲМС 21 бўйича 9720 счёти ('Келгуси давр харажатлари').",
+        "Таннархга ҳисобдан чиқариш (списание) муддати объектнинг қурилиш графиги билан чекланади."
+      ],
+      "financial_logic": {
+        "cost_type": "Келгуси давр харажатлари (Deferred Expenses / Prepayments)",
+        "amortization_methods": [
+          {
+            "method": "Linear (Муддат бўйича тенг тақсимлаш)",
+            "formula": "Oylik_spisaniye = Umumiy_summa_RBP / Foydalanish_oylari"
+          },
+          {
+            "method": "Percentage of Completion (Иш ҳажмига мутаносиб)",
+            "formula": "Spisaniye_summasi = Umumiy_summa_RBP * (Shu_oyda_bajarilgan_m2 / Loyiha_umumiy_m2)"
+          }
+        ]
+      }
+    },
+    {
+      "id": "MOD_06_RECONCILIATION",
+      "title_uz": "Объектлар билан ўзаро ҳисоб-китоб солиштирмалари (Акт сверки)",
+      "input_source": "Объект иш бошқарувчилари томонидан тақдим қилинган маълумотлардан олинади",
+      "controller": "Бўлим бошлиғи ўринбосари назорати ва тасдиғи",
+      "automated_direction": "Объектлар билан ўзаро ҳисоб-китоб солиштирмалари (Акт сверки / Reconciliation)",
+      "business_rules": [
+        "Ҳар бир объект бўйича Пардозлаш бўлими алоҳида харажат маркази (Cost Center) сифатида юритилади.",
+        "Ҳар ой якунида (ёки талаб бўйича) объект бош дирекцияси билан расмий Акт сверки генерация қилинади."
+      ],
+      "financial_logic": {
+        "cost_type": "Ўзаро ҳисоб-китоблар ва таннарх шаклланиши (Inter-entity Settlement)",
+        "debit_charges": "Debit (Пардозлаш харажатлари) = FOT + Ovqat + Transport + Materiallar + RBP_spisaniye",
+        "credit_revenues": "Credit (Қабул қилинган ишлар) = SUM(KS_2_Forma_2_qabul_qilingan_ishlar)",
+        "balance_calculation": "Saldo = Debit - Credit",
+        "three_way_matching": "Purchase Request (Буюртма) <-> Goods Receipt / TTN (Накладной) <-> KS-2 Act (Бажарилган иш далолатномаси)"
+      }
+    }
+  ],
+  "ai_central_management_hub": {
+    "title_uz": "Ягона AI бошқарув маркази: Пардозлаш бўлими AI (Сунъий интеллект орқали жамлаш)",
+    "mission": "Барча 6 та йўналишдан келаётган маълумотларни реал вақтда жамлаш, инсон кўзи илғамайдиган молиявий номувофиқликларни аниқлаш ва топ-менежмент учун аналитик қарорлар чиқариш.",
+    "core_ai_engines": [
+      {
+        "engine_id": "CROSS_VALIDATION_ENGINE",
+        "name": "Реал вақтдаги кросс-солиштирув тизими",
+        "description": "Буюртмалар берилаётган пайтда табель, смета ва лимитлар билан солиштириб, сохта ёки ортиқча ёзувларни блоклаш.",
+        "rules": [
+          "IF Food_Orders_Count > Verified_Timesheet_Count THEN Flag As Anomaly(Type='FOOD_LEAKAGE')",
+          "IF Transport_Capacity_Requested > (Verified_Workers * 1.2) THEN Flag As Anomaly(Type='TRANSPORT_WASTE')",
+          "IF Material_Requested_Volume > Remaining_BOQ_Quota THEN Require Special_Approval(Level='PEO_FINANCE')"
+        ]
+      },
+      {
+        "engine_id": "ANOMALY_DETECTION_ENGINE",
+        "name": "Статистик ва машинавий ўрганиш аномалия детектори",
+        "model_architecture": "Isolation Forest + Robust Z-Score Multi-dimensional Outlier Detection",
+        "features_analyzed": [
+          "Объектлар кесимида 1 м² пардозлаш таннархи динамикаси",
+          "Бригадирлар бўйича материал сарфининг ўртачадан четлашиши",
+          "Бир ишчига тўғри келадиган овқат ва транспорт харажати индекси",
+          "Вақт қаторлари бўйича сакрашлар (Spike & Drop Detection)"
+        ]
+      },
+      {
+        "engine_id": "PREDICTIVE_FINANCIAL_ENGINE",
+        "name": "Прогнозлаш ва Эрта Огоҳлантириш Модели",
+        "capabilities": [
+          "Объект якунланишида кутилаётган таннарх ва маржиналлик прогнози (EAC - Estimate at Completion)",
+          "Келгуси 30 кун учун пул оқими (Cash Flow Forecast) талаби",
+          "РБП ҳисобдан чиқарилишининг келгуси даврлар фойдасига таъсири"
+        ]
+      },
+      {
+        "engine_id": "AI_EXECUTIVE_ASSISTANT",
+        "name": "Молиявий AI Аналитик ва Ҳисоботчи (LLM Agent)",
+        "capabilities": [
+          "Ҳар кунги / ҳафталик фавқулодда молиявий дайжестларни (Executive Brief) автоматик тузиш",
+          "CFO ёки Бўлим бошлиғининг табиий тилдаги саволларига жавоб бериш (масалан: 'Қайси объектда материал сарфи нормадан энг кўп ошди ва сабаби нима?')",
+          "Шаффоф аудиторлик текширув ҳисоботларини (Audit Reports) генерация қилиш"
+        ]
+      }
+    ]
+  },
+  "database_schema_erd": {
+    "tables": [
+      {
+        "table_name": "projects_objects",
+        "description": "Қурилиш объектлари рўйхати (Discover Invest объектлари: Tashkent City, Boulevard ва ҳ.к.)",
+        "columns": [
+          { "name": "id", "type": "UUID", "constraints": "PRIMARY KEY" },
+          { "name": "name", "type": "VARCHAR(255)", "constraints": "NOT NULL" },
+          { "name": "code", "type": "VARCHAR(50)", "constraints": "UNIQUE NOT NULL" },
+          { "name": "total_area_m2", "type": "DECIMAL(12,2)", "constraints": "NOT NULL" },
+          { "name": "budget_allocated", "type": "DECIMAL(15,2)", "constraints": "NOT NULL" },
+          { "name": "status", "type": "VARCHAR(30)", "constraints": "DEFAULT 'ACTIVE'" },
+          { "name": "created_at", "type": "TIMESTAMP", "constraints": "DEFAULT NOW()" }
+        ]
+      },
+      {
+        "table_name": "users",
+        "description": "Тизим фойдаланувчилари (Бригадирлар, Иш бошқарувчилар, HR, Молия)",
+        "columns": [
+          { "name": "id", "type": "UUID", "constraints": "PRIMARY KEY" },
+          { "name": "full_name", "type": "VARCHAR(255)", "constraints": "NOT NULL" },
+          { "name": "phone", "type": "VARCHAR(20)", "constraints": "UNIQUE NOT NULL" },
+          { "name": "role", "type": "VARCHAR(50)", "constraints": "NOT NULL" },
+          { "name": "object_id", "type": "UUID", "constraints": "FOREIGN KEY REFERENCES projects_objects(id)" },
+          { "name": "pinfl", "type": "VARCHAR(14)", "constraints": "NULLABLE" },
+          { "name": "is_active", "type": "BOOLEAN", "constraints": "DEFAULT TRUE" }
+        ]
+      },
+      {
+        "table_name": "workers",
+        "description": "Пардозлаш усталари ва ишчилари каталоги",
+        "columns": [
+          { "name": "id", "type": "UUID", "constraints": "PRIMARY KEY" },
+          { "name": "full_name", "type": "VARCHAR(255)", "constraints": "NOT NULL" },
+          { "name": "pinfl", "type": "VARCHAR(14)", "constraints": "UNIQUE NOT NULL" },
+          { "name": "specialty", "type": "VARCHAR(100)", "constraints": "NOT NULL (Маляр, Гипсокартончи, Плиткачи)" },
+          { "name": "brigadir_id", "type": "UUID", "constraints": "FOREIGN KEY REFERENCES users(id)" },
+          { "name": "hourly_rate", "type": "DECIMAL(10,2)", "constraints": "NOT NULL" }
+        ]
+      },
+      {
+        "table_name": "timesheets",
+        "description": "Электрон табель кунлик ёзувлари",
+        "columns": [
+          { "name": "id", "type": "UUID", "constraints": "PRIMARY KEY" },
+          { "name": "object_id", "type": "UUID", "constraints": "FOREIGN KEY REFERENCES projects_objects(id)" },
+          { "name": "brigadir_id", "type": "UUID", "constraints": "FOREIGN KEY REFERENCES users(id)" },
+          { "name": "date", "type": "DATE", "constraints": "NOT NULL" },
+          { "name": "total_workers_reported", "type": "INTEGER", "constraints": "NOT NULL" },
+          { "name": "total_workers_verified", "type": "INTEGER", "constraints": "NULLABLE" },
+          { "name": "status", "type": "VARCHAR(30)", "constraints": "DRAFT | SUBMITTED | HR_APPROVED | REJECTED" },
+          { "name": "hr_verifier_id", "type": "UUID", "constraints": "FOREIGN KEY REFERENCES users(id)" },
+          { "name": "created_at", "type": "TIMESTAMP", "constraints": "DEFAULT NOW()" }
+        ]
+      },
+      {
+        "table_name": "food_orders",
+        "description": "Овқат (кейтеринг) буюртмалари",
+        "columns": [
+          { "name": "id", "type": "UUID", "constraints": "PRIMARY KEY" },
+          { "name": "object_id", "type": "UUID", "constraints": "FOREIGN KEY REFERENCES projects_objects(id)" },
+          { "name": "brigadir_id", "type": "UUID", "constraints": "FOREIGN KEY REFERENCES users(id)" },
+          { "name": "order_date", "type": "DATE", "constraints": "NOT NULL" },
+          { "name": "requested_portions", "type": "INTEGER", "constraints": "NOT NULL" },
+          { "name": "approved_portions", "type": "INTEGER", "constraints": "NULLABLE" },
+          { "name": "portion_price", "type": "DECIMAL(10,2)", "constraints": "NOT NULL" },
+          { "name": "total_amount", "type": "DECIMAL(12,2)", "constraints": "NOT NULL" },
+          { "name": "status", "type": "VARCHAR(30)", "constraints": "PENDING | APPROVED | ANOMALY_FLAGGED | DELIVERED" },
+          { "name": "coordinator_id", "type": "UUID", "constraints": "FOREIGN KEY REFERENCES users(id)" }
+        ]
+      },
+      {
+        "table_name": "transport_orders",
+        "description": "Транспорт ва логистика буюртмалари",
+        "columns": [
+          { "name": "id", "type": "UUID", "constraints": "PRIMARY KEY" },
+          { "name": "object_id", "type": "UUID", "constraints": "FOREIGN KEY REFERENCES projects_objects(id)" },
+          { "name": "brigadir_id", "type": "UUID", "constraints": "FOREIGN KEY REFERENCES users(id)" },
+          { "name": "request_date", "type": "DATE", "constraints": "NOT NULL" },
+          { "name": "worker_count", "type": "INTEGER", "constraints": "NOT NULL" },
+          { "name": "vehicle_type", "type": "VARCHAR(50)", "constraints": "DAMAS | ISUZU | BUS | TRUCK" },
+          { "name": "route_description", "type": "TEXT", "constraints": "NOT NULL" },
+          { "name": "cost", "type": "DECIMAL(12,2)", "constraints": "NOT NULL" },
+          { "name": "status", "type": "VARCHAR(30)", "constraints": "REQUESTED | APPROVED | REJECTED | COMPLETED" },
+          { "name": "superintendent_id", "type": "UUID", "constraints": "FOREIGN KEY REFERENCES users(id)" }
+        ]
+      },
+      {
+        "table_name": "material_requests",
+        "description": "Сарфланадиган материаллар (ТМЦ) буюртмалари",
+        "columns": [
+          { "name": "id", "type": "UUID", "constraints": "PRIMARY KEY" },
+          { "name": "object_id", "type": "UUID", "constraints": "FOREIGN KEY REFERENCES projects_objects(id)" },
+          { "name": "brigadir_id", "type": "UUID", "constraints": "FOREIGN KEY REFERENCES users(id)" },
+          { "name": "material_sku", "type": "VARCHAR(50)", "constraints": "NOT NULL" },
+          { "name": "material_name", "type": "VARCHAR(255)", "constraints": "NOT NULL" },
+          { "name": "unit", "type": "VARCHAR(20)", "constraints": "kg | m2 | dona | qop" },
+          { "name": "requested_quantity", "type": "DECIMAL(10,2)", "constraints": "NOT NULL" },
+          { "name": "normative_limit", "type": "DECIMAL(10,2)", "constraints": "NOT NULL" },
+          { "name": "approved_quantity", "type": "DECIMAL(10,2)", "constraints": "NULLABLE" },
+          { "name": "unit_price", "type": "DECIMAL(12,2)", "constraints": "NOT NULL" },
+          { "name": "variance_percent", "type": "DECIMAL(5,2)", "constraints": "NULLABLE" },
+          { "name": "status", "type": "VARCHAR(30)", "constraints": "PENDING | APPROVED | LIMIT_EXCEEDED | DISPATCHED" },
+          { "name": "superintendent_id", "type": "UUID", "constraints": "FOREIGN KEY REFERENCES users(id)" }
+        ]
+      },
+      {
+        "table_name": "rbp_accounts",
+        "description": "РБП (Келажак давр харажатлари) реестри",
+        "columns": [
+          { "name": "id", "type": "UUID", "constraints": "PRIMARY KEY" },
+          { "name": "object_id", "type": "UUID", "constraints": "FOREIGN KEY REFERENCES projects_objects(id)" },
+          { "name": "expense_name", "type": "VARCHAR(255)", "constraints": "NOT NULL" },
+          { "name": "account_code", "type": "VARCHAR(20)", "constraints": "DEFAULT '9720'" },
+          { "name": "total_amount", "type": "DECIMAL(15,2)", "constraints": "NOT NULL" },
+          { "name": "amortized_amount", "type": "DECIMAL(15,2)", "constraints": "DEFAULT 0.00" },
+          { "name": "remaining_balance", "type": "DECIMAL(15,2)", "constraints": "NOT NULL" },
+          { "name": "start_date", "type": "DATE", "constraints": "NOT NULL" },
+          { "name": "end_date", "type": "DATE", "constraints": "NOT NULL" },
+          { "name": "amortization_method", "type": "VARCHAR(50)", "constraints": "LINEAR | PERCENTAGE_OF_COMPLETION" },
+          { "name": "approved_by_deputy", "type": "BOOLEAN", "constraints": "DEFAULT FALSE" }
+        ]
+      },
+      {
+        "table_name": "reconciliation_acts",
+        "description": "Объектлар билан ўзаро ҳисоб-китоб солиштирмалари (Акт сверки)",
+        "columns": [
+          { "name": "id", "type": "UUID", "constraints": "PRIMARY KEY" },
+          { "name": "object_id", "type": "UUID", "constraints": "FOREIGN KEY REFERENCES projects_objects(id)" },
+          { "name": "period_start", "type": "DATE", "constraints": "NOT NULL" },
+          { "name": "period_end", "type": "DATE", "constraints": "NOT NULL" },
+          { "name": "total_debit", "type": "DECIMAL(15,2)", "constraints": "NOT NULL (Бўлим харажатлари)" },
+          { "name": "total_credit", "type": "DECIMAL(15,2)", "constraints": "NOT NULL (Қабул қилинган ишлар)" },
+          { "name": "closing_saldo", "type": "DECIMAL(15,2)", "constraints": "NOT NULL" },
+          { "name": "status", "type": "VARCHAR(30)", "constraints": "DRAFT | DEPUTY_VERIFIED | SIGNED | CONFLICT" },
+          { "name": "deputy_id", "type": "UUID", "constraints": "FOREIGN KEY REFERENCES users(id)" },
+          { "name": "created_at", "type": "TIMESTAMP", "constraints": "DEFAULT NOW()" }
+        ]
+      },
+      {
+        "table_name": "ai_audit_alerts",
+        "description": "AI Маркази томонидан аниқланган молиявий аномалиялар ва хавфлар",
+        "columns": [
+          { "name": "id", "type": "UUID", "constraints": "PRIMARY KEY" },
+          { "name": "object_id", "type": "UUID", "constraints": "FOREIGN KEY REFERENCES projects_objects(id)" },
+          { "name": "module_origin", "type": "VARCHAR(50)", "constraints": "TABEL | FOOD | TRANSPORT | MATERIAL | RBP | RECONCILIATION" },
+          { "name": "severity", "type": "VARCHAR(20)", "constraints": "LOW | MEDIUM | HIGH | CRITICAL" },
+          { "name": "description_uz", "type": "TEXT", "constraints": "NOT NULL" },
+          { "name": "financial_risk_sum", "type": "DECIMAL(12,2)", "constraints": "NOT NULL" },
+          { "name": "is_resolved", "type": "BOOLEAN", "constraints": "DEFAULT FALSE" },
+          { "name": "resolved_by", "type": "UUID", "constraints": "NULLABLE REFERENCES users(id)" },
+          { "name": "created_at", "type": "TIMESTAMP", "constraints": "DEFAULT NOW()" }
+        ]
+      }
+    ]
+  },
+  "implementation_roadmap": [
+    {
+      "phase_num": 1,
+      "name_uz": "1-Босқич: Пойдевор, База ва Дала Формалари (Field Ingestion)",
+      "duration_weeks": 3,
+      "deliverables": [
+        "PostgreSQL маълумотлар базаси ва REST API ядросини қуриш",
+        "Бригадирлар учун мобил интерфейс (Табель, Овқат, Транспорт, Материал киритиш)",
+        "HR ва Иш юритувчилар учун валидация ва тасдиқлаш ойналари"
+      ]
+    },
+    {
+      "phase_num": 2,
+      "name_uz": "2-Босқич: Кросс-Валидация ва Молиявий Модуллар (RBP & Reconciliation)",
+      "duration_weeks": 3,
+      "deliverables": [
+        "Табель <-> Овқат ва Табель <-> Транспорт мажбурий кросс-текширув қоидалари",
+        "РБП (9720 счёти) автоматик амортизация модулини ишлаб чиқиш",
+        "Объектлар бўйича ўзаро ҳисоб-китоб (Акт сверки) ва 3-Way Matching алгоритмини ишга тушириш"
+      ]
+    },
+    {
+      "phase_num": 3,
+      "name_uz": "3-Босқич: Ягона AI Бошқарув Маркази ва CFO Дашборди",
+      "duration_weeks": 3,
+      "deliverables": [
+        "AI Anomaly Detection (Isolation Forest) ва лимитлардан оғиш детектори",
+        "Молия бўлими ва Бўлим бошлиғи ўринбосари учун Executive Dashboard",
+        "Автоматик кунлик хавф-хатарлар дайжести ва табиий тилдаги сўровлар (LLM Copilot)"
+      ]
+    },
+    {
+      "phase_num": 4,
+      "name_uz": "4-Босқич: 1С:Предприятие Интеграцияси, Тестиров ва Жорий этиш",
+      "duration_weeks": 2,
+      "deliverables": [
+        "1С:ЗУП (Табель ва ФОТ) ҳамда 1C:ERP (ТМЦ, Склад, Акт сверки) синхронизацияси",
+        "Discover Invest объектларида пилот синов ва бригадирларни ўқитиш",
+        "Тизимни саноат эксплуатациясига (Production) топшириш"
+      ]
+    }
+  ]
+}
