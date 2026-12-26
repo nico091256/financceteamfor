@@ -7,7 +7,10 @@ import {
 } from '../src/utils/erpRules';
 import { createSeedDatabase } from './seedData';
 
-const DATA_DIR = path.resolve(process.cwd(), 'data');
+const BUNDLED_DATA_DIR = path.resolve(process.cwd(), 'data');
+const BUNDLED_STORE_PATH = path.resolve(BUNDLED_DATA_DIR, 'erp_store.json');
+const IS_VERCEL = Boolean(process.env.VERCEL);
+const DATA_DIR = IS_VERCEL ? path.resolve('/tmp', 'erp-data') : BUNDLED_DATA_DIR;
 const STORE_PATH = path.resolve(DATA_DIR, 'erp_store.json');
 
 let memoryDb: ErpDatabase | null = null;
@@ -28,6 +31,16 @@ export function getDb(): ErpDatabase {
       return memoryDb;
     } catch {
       // Fallback to fresh seed if store file is corrupt
+    }
+  }
+  if (IS_VERCEL && fs.existsSync(BUNDLED_STORE_PATH)) {
+    try {
+      const raw = fs.readFileSync(BUNDLED_STORE_PATH, 'utf-8');
+      memoryDb = JSON.parse(raw) as ErpDatabase;
+      saveDb(memoryDb);
+      return memoryDb;
+    } catch {
+      // Fallback to fresh seed if bundled store file is corrupt
     }
   }
   memoryDb = createSeedDatabase();
