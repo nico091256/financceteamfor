@@ -45,9 +45,23 @@ function applyUso24Objects(db: ErpDatabase): ErpDatabase {
     if (list.length === 0) return db;
 
     const alreadyUso24 = db.projects_objects.some((p) => p.id.startsWith('uso24-'));
-    if (alreadyUso24) return db;
+    if (alreadyUso24) {
+      const nsoTarget = db.projects_objects[3]?.id;
+      if (nsoTarget) {
+        const fixNso = (id: string) => (id === 'obj-nso' ? nsoTarget : id);
+        db.timesheets.forEach((t) => { t.object_id = fixNso(t.object_id); });
+        db.food_orders.forEach((f) => { f.object_id = fixNso(f.object_id); });
+        db.transport_orders.forEach((tr) => { tr.object_id = fixNso(tr.object_id); });
+        db.material_requests.forEach((m) => { m.object_id = fixNso(m.object_id); });
+        db.rbp_accounts.forEach((r) => { r.object_id = fixNso(r.object_id); });
+        db.reconciliation_acts.forEach((a) => { a.object_id = fixNso(a.object_id); });
+        db.ai_audit_alerts.forEach((al) => { al.object_id = fixNso(al.object_id); });
+        db.workers.forEach((w) => { w.object_id = fixNso(w.object_id); });
+      }
+      return db;
+    }
 
-    const demoIds = ['obj-tc7', 'obj-blv', 'obj-grd', 'obj-nst', 'obj-mgc'];
+    const demoIds = ['obj-tc7', 'obj-blv', 'obj-grd', 'obj-nso', 'obj-mgc'];
     const usoProjects = list.map((o, idx) => {
       const demoSource = idx < 5 ? db.projects_objects[idx] : undefined;
       return {

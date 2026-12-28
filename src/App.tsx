@@ -394,7 +394,9 @@ export default function App() {
               onChange={(e) => setSelectedObjectId(e.target.value)}
               className="px-2.5 py-1.5 text-xs border border-[#E2E6EC] bg-white text-slate-800 max-w-[140px] sm:max-w-[220px]"
             >
-              <option value="ALL">{t('Барча объектлар (5)', 'All Projects (5)', lang)}</option>
+              <option value="ALL">
+                {t('Барча объектлар', 'All Projects', lang)} ({db?.projects_objects.length ?? 0})
+              </option>
               {db?.projects_objects.map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.name}
