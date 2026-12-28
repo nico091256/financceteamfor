@@ -5,9 +5,12 @@ import {
   FileSpreadsheet,
   Layers,
   LayoutDashboard,
+  LogIn,
+  LogOut,
   Menu,
   PackageCheck,
   RotateCcw,
+  ShieldCheck,
   Truck,
   UtensilsCrossed,
   WalletCards,
@@ -15,6 +18,7 @@ import {
 } from 'lucide-react';
 import type { ErpDatabase, ErpSummary, Lang, UserRole } from './types/erp';
 import { ROLE_LABELS, t } from './utils/i18n';
+import { AuthModal, type ClientAuthUser } from './components/AuthModal';
 import { ExecutiveView } from './components/ExecutiveView';
 import { TimesheetsView } from './components/TimesheetsView';
 import { FoodOrdersView } from './components/FoodOrdersView';
@@ -68,6 +72,51 @@ export default function App() {
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [resolvingId, setResolvingId] = useState<string | null>(null);
+  const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [authToken, setAuthToken] = useState<string | null>(() =>
+    typeof window !== 'undefined' ? window.localStorage.getItem('erp_jwt_token') : null
+  );
+  const [authUser, setAuthUser] = useState<ClientAuthUser | null>(null);
+
+  useEffect(() => {
+    const origFetch = window.fetch.bind(window);
+    window.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.pathname : input.url;
+      if (authToken && url.startsWith('/api/')) {
+        const headers = new Headers(init?.headers || {});
+        if (!headers.has('Authorization')) {
+          headers.set('Authorization', `Bearer ${authToken}`);
+        }
+        return origFetch(input, { ...init, headers });
+      }
+      return origFetch(input, init);
+    };
+    return () => {
+      window.fetch = origFetch;
+    };
+  }, [authToken]);
+
+  useEffect(() => {
+    if (!authToken) {
+      setAuthUser(null);
+      return;
+    }
+    fetch('/api/auth/me', {
+      headers: { Authorization: `Bearer ${authToken}` },
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (data?.authenticated && data.user) {
+          setAuthUser(data.user);
+          setRole(data.user.role);
+        } else {
+          window.localStorage.removeItem('erp_jwt_token');
+          setAuthToken(null);
+          setAuthUser(null);
+        }
+      })
+      .catch(() => {});
+  }, [authToken]);
 
   const fetchErp = useCallback(async (objId: string) => {
     try {
@@ -198,8 +247,40 @@ export default function App() {
           ))}
         </nav>
 
-        {/* Sidebar Footer: Role Perspective & Language Toggle */}
+        {/* Sidebar Footer: Auth, Role Perspective & Language Toggle */}
         <div className="p-3 border-t border-[#E2E6EC] space-y-3">
+          {authUser ? (
+            <div className="px-2.5 py-2 bg-slate-50 border border-[#E2E6EC] flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <div className="flex items-center gap-1 text-[11px] font-semibold text-emerald-700">
+                  <ShieldCheck className="h-3 w-3 shrink-0" />
+                  <span className="truncate">{authUser.full_name}</span>
+                </div>
+                <div className="text-[10px] font-mono text-slate-500 truncate">{authUser.phone}</div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  window.localStorage.removeItem('erp_jwt_token');
+                  setAuthToken(null);
+                  setAuthUser(null);
+                }}
+                className="p-1 text-slate-500 hover:text-red-600"
+                title={t('Чиқиш', 'Sign out', lang)}
+              >
+                <LogOut className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setAuthModalOpen(true)}
+              className="w-full py-1.5 px-2.5 text-xs font-medium border border-[#0F2942] text-[#0F2942] hover:bg-slate-50 flex items-center justify-center gap-1.5"
+            >
+              <LogIn className="h-3.5 w-3.5" />
+              {t('Кириш (JWT / OTP)', 'Sign In (JWT / OTP)', lang)}
+            </button>
+          )}
           <div>
             <label htmlFor="role-select" className="block text-[11px] font-medium text-slate-500 mb-1">
               {t('Фаол роль', 'Role View', lang)}
@@ -207,8 +288,9 @@ export default function App() {
             <select
               id="role-select"
               value={role}
+              disabled={Boolean(authUser)}
               onChange={(e) => setRole(e.target.value as UserRole)}
-              className="w-full px-2.5 py-1.5 text-xs border border-[#E2E6EC] bg-white text-slate-900"
+              className="w-full px-2.5 py-1.5 text-xs border border-[#E2E6EC] bg-white text-slate-900 disabled:bg-slate-100"
             >
               {(Object.keys(ROLE_LABELS) as UserRole[]).map((r) => (
                 <option key={r} value={r}>
@@ -431,6 +513,19 @@ export default function App() {
           )}
         </main>
       </div>
+
+      {authModalOpen && (
+        <AuthModal
+          lang={lang}
+          onClose={() => setAuthModalOpen(false)}
+          onAuthenticated={(token, user) => {
+            window.localStorage.setItem('erp_jwt_token', token);
+            setAuthToken(token);
+            setAuthUser(user);
+            setRole(user.role);
+          }}
+        />
+      )}
     </div>
   );
 }

@@ -1,9 +1,27 @@
-import { useState } from 'react';
-import { Download, Printer } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Download, Printer, RefreshCw } from 'lucide-react';
 import type { ErpDatabase, Lang, ReconciliationStatus } from '../types/erp';
 import { formatUZS } from '../utils/erpRules';
 import { t } from '../utils/i18n';
 import { StatusText } from './StatusText';
+
+interface OneCSyncLog {
+  id: string;
+  target: string;
+  direction: string;
+  records_count: number;
+  status: string;
+  response_code: number | null;
+  message: string;
+  created_at: string;
+}
+
+interface OneCStatus {
+  configured: boolean;
+  baseUrl: string;
+  webhookSecretSet: boolean;
+  databaseMode: string;
+}
 
 interface ReconciliationViewProps {
   db: ErpDatabase;
@@ -21,6 +39,38 @@ export function ReconciliationView({
   onError,
 }: ReconciliationViewProps) {
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [syncing1C, setSyncing1C] = useState(false);
+  const [oneCStatus, setOneCStatus] = useState<OneCStatus | null>(null);
+  const [oneCLogs, setOneCLogs] = useState<OneCSyncLog[]>([]);
+
+  useEffect(() => {
+    fetch('/api/1c/logs')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (data?.status) setOneCStatus(data.status);
+        if (Array.isArray(data?.logs)) setOneCLogs(data.logs);
+      })
+      .catch(() => {});
+  }, []);
+
+  async function handleSyncOneC() {
+    setSyncing1C(true);
+    try {
+      const res = await fetch('/api/1c/sync', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ target: 'ALL' }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || '1C sync failed.');
+      if (data.status) setOneCStatus(data.status);
+      if (data.log) setOneCLogs((prev) => [data.log, ...prev].slice(0, 10));
+    } catch (err) {
+      onError(err instanceof Error ? err.message : '1C sync failed.');
+    } finally {
+      setSyncing1C(false);
+    }
+  }
 
   const rows =
     selectedObjectId === 'ALL'
@@ -60,6 +110,17 @@ export function ReconciliationView({
             </p>
           </div>
           <div className="flex items-center gap-2 no-print">
+            <button
+              type="button"
+              onClick={handleSyncOneC}
+              disabled={syncing1C}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium border border-[#0F2942] text-[#0F2942] hover:bg-slate-50 whitespace-nowrap disabled:opacity-50"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${syncing1C ? 'animate-spin' : ''}`} aria-hidden="true" />
+              {syncing1C
+                ? t('1C юборилмоқда...', 'Syncing 1C...', lang)
+                : t('1C REST Синхронизация', '1C REST Sync', lang)}
+            </button>
             <a
               href="/api/export/1c-csv"
               className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium border border-[#E2E6EC] text-slate-700 hover:bg-slate-50 whitespace-nowrap"
@@ -170,6 +231,59 @@ export function ReconciliationView({
               })}
             </tbody>
           </table>
+        </div>
+      </section>
+
+      <section className="bg-white border border-[#E2E6EC] no-print">
+        <div className="px-5 py-3.5 border-b border-[#E2E6EC] flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 className="text-xs font-semibold text-slate-900">
+              {t('1C:ЗУП / 1C:Бухгалтерия REST Web-Service журнали', '1C:ZUP / 1C:Accounting REST Web-Service Log', lang)}
+            </h3>
+            <p className="text-[11px] text-slate-500 mt-0.5">
+              {oneCStatus
+                ? `${t('База:', 'DB:', lang)} ${oneCStatus.databaseMode} · ${t('1C Уланиш:', '1C Mode:', lang)} ${oneCStatus.baseUrl}`
+                : t('Ҳолат юкланмоқда...', 'Loading status...', lang)}
+            </p>
+          </div>
+          <span className="text-[11px] font-mono text-slate-500">
+            POST /api/1c/sync · POST /api/1c/webhook
+          </span>
+        </div>
+
+        <div className="divide-y divide-[#E2E6EC] text-xs">
+          {oneCLogs.length === 0 ? (
+            <div className="px-5 py-4 text-slate-500">
+              {t('Ҳали 1C REST синхронизация амалга оширилмаган. Юқоридаги «1C REST Синхронизация» тугмасини босинг.', 'No 1C REST sync logs yet. Click "1C REST Sync" above to test.', lang)}
+            </div>
+          ) : (
+            oneCLogs.map((log) => (
+              <div key={log.id} className="px-5 py-2.5 flex flex-wrap items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <span className="font-mono text-[11px] font-semibold text-slate-800 mr-2">
+                    [{log.direction} · {log.target}]
+                  </span>
+                  <span className="text-slate-700">{log.message}</span>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <span
+                    className={`px-2 py-0.5 text-[10px] font-semibold ${
+                      log.status === 'SUCCESS'
+                        ? 'bg-emerald-50 text-emerald-700'
+                        : log.status === 'SIMULATED'
+                          ? 'bg-amber-50 text-amber-800'
+                          : 'bg-red-50 text-red-700'
+                    }`}
+                  >
+                    {log.status} ({log.records_count})
+                  </span>
+                  <span className="text-[11px] font-mono text-slate-400">
+                    {new Date(log.created_at).toLocaleTimeString()}
+                  </span>
+                </div>
+              </div>
+            ))
+          )}
         </div>
       </section>
     </div>

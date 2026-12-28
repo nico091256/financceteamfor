@@ -1,8 +1,40 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { RefreshCw } from 'lucide-react';
 import type { ErpDatabase, Lang, MaterialUnit } from '../types/erp';
 import { evaluateMaterialVariance, formatUZS } from '../utils/erpRules';
 import { t } from '../utils/i18n';
 import { StatusText } from './StatusText';
+
+interface Uso24StockRow {
+  Номенклатура: string;
+  Код: string;
+  ЕдИзм: string | null;
+  Склад: string;
+  Остаток: number;
+  Приход: number;
+  Расход: number;
+}
+
+interface Uso24ConstructionObject {
+  Наименование: string;
+  ЭтоГруппа: boolean;
+  Группа: string | null;
+}
+
+interface Uso24Snapshot {
+  ok: boolean;
+  source: string;
+  warehouse: string;
+  counts?: {
+    organizations: number;
+    warehouses: number;
+    stock_items: number;
+    counterparties: number;
+    construction_objects?: number;
+  };
+  stock?: Uso24StockRow[];
+  construction_objects?: Uso24ConstructionObject[];
+}
 
 interface MaterialsViewProps {
   db: ErpDatabase;
@@ -36,6 +68,35 @@ export function MaterialsView({
   const [normativeLimit, setNormativeLimit] = useState('1000');
   const [submitting, setSubmitting] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [usoSnapshot, setUsoSnapshot] = useState<Uso24Snapshot | null>(null);
+  const [usoSearch, setUsoSearch] = useState('');
+  const [usoTab, setUsoTab] = useState<'stock' | 'objects'>('objects');
+  const [pullingUso, setPullingUso] = useState(false);
+
+  useEffect(() => {
+    fetch('/api/1c/com/snapshot')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (data?.ok) setUsoSnapshot(data);
+      })
+      .catch(() => {});
+  }, []);
+
+  async function handlePullUso24() {
+    setPullingUso(true);
+    try {
+      const res = await fetch('/api/1c/com/pull', { method: 'POST' });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        throw new Error(data.error || 'USO24 pull failed.');
+      }
+      setUsoSnapshot(data);
+    } catch (err) {
+      onError(err instanceof Error ? err.message : 'USO24 pull failed.');
+    } finally {
+      setPullingUso(false);
+    }
+  }
 
   const selectedCatalog = SKU_CATALOG.find((s) => s.sku === sku) ?? SKU_CATALOG[0];
   const liveVar = evaluateMaterialVariance(
@@ -320,6 +381,130 @@ export function MaterialsView({
               })}
             </tbody>
           </table>
+        </div>
+      </section>
+
+      <section className="bg-white border border-[#E2E6EC]">
+        <div className="px-5 py-4 border-b border-[#E2E6EC] flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-sm font-semibold text-slate-900">
+              {t('1C:ERP USO24 — Марказий омбор қолдиқлари (Жонли)', '1C:ERP USO24 — Central Warehouse Stock (Live)', lang)}
+            </h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              {usoSnapshot?.counts
+                ? `${usoSnapshot.warehouse} · ${usoSnapshot.counts.construction_objects ?? 0} ${t('та объект', 'objects', lang)} · ${usoSnapshot.counts.stock_items} ${t('та материал', 'items', lang)} · ${usoSnapshot.counts.warehouses} ${t('та омбор', 'warehouses', lang)}`
+                : t('USO24 снапшоти юкланмаган', 'USO24 snapshot not loaded', lang)}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex border border-[#E2E6EC] bg-[#F6F7F9] p-0.5 text-xs">
+              <button
+                type="button"
+                onClick={() => setUsoTab('objects')}
+                className={`px-2.5 py-1 font-medium ${usoTab === 'objects' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500'}`}
+              >
+                {t('Объектлар', 'Objects', lang)} ({usoSnapshot?.counts?.construction_objects ?? 0})
+              </button>
+              <button
+                type="button"
+                onClick={() => setUsoTab('stock')}
+                className={`px-2.5 py-1 font-medium ${usoTab === 'stock' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500'}`}
+              >
+                {t('Омбор қолдиқлари', 'Stock', lang)} ({usoSnapshot?.counts?.stock_items ?? 0})
+              </button>
+            </div>
+            <input
+              type="text"
+              value={usoSearch}
+              onChange={(e) => setUsoSearch(e.target.value)}
+              placeholder={t('Қидириш...', 'Search...', lang)}
+              className="px-3 py-1.5 text-xs border border-[#E2E6EC] bg-white w-48 focus:outline-none focus:border-[#0F2942]"
+            />
+            <button
+              type="button"
+              onClick={handlePullUso24}
+              disabled={pullingUso}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium border border-[#0F2942] text-[#0F2942] hover:bg-slate-50 whitespace-nowrap disabled:opacity-50"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${pullingUso ? 'animate-spin' : ''}`} aria-hidden="true" />
+              {pullingUso ? t('Тортилмоқда...', 'Pulling...', lang) : t('USO24 дан янгилаш', 'Refresh from USO24', lang)}
+            </button>
+          </div>
+        </div>
+        <div className="overflow-x-auto max-h-96">
+          {usoTab === 'objects' ? (
+            <table className="w-full text-left border-collapse">
+              <thead className="sticky top-0 bg-white">
+                <tr className="border-b border-[#E2E6EC] text-xs font-medium text-slate-500">
+                  <th className="py-2.5 px-4">#</th>
+                  <th className="py-2.5 px-3">{t('Қурилиш объекти (Направление деятельности)', 'Construction Object (1C:ERP)', lang)}</th>
+                  <th className="py-2.5 px-4">{t('Бўлим / Гуруҳ', 'Parent Group', lang)}</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#E2E6EC] text-xs">
+                {(usoSnapshot?.construction_objects ?? [])
+                  .filter((obj) => {
+                    const q = usoSearch.trim().toLowerCase();
+                    if (!q) return true;
+                    return (
+                      obj.Наименование.toLowerCase().includes(q) ||
+                      (obj.Группа ?? '').toLowerCase().includes(q)
+                    );
+                  })
+                  .slice(0, 100)
+                  .map((obj, idx) => (
+                    <tr key={`${obj.Наименование}-${idx}`} className="hover:bg-slate-50/70">
+                      <td className="py-2 px-4 font-mono text-[11px] text-slate-400">{idx + 1}</td>
+                      <td className="py-2 px-3 font-medium text-slate-900">{obj.Наименование}</td>
+                      <td className="py-2 px-4 text-slate-500">{obj.Группа || '—'}</td>
+                    </tr>
+                  ))}
+              </tbody>
+            </table>
+          ) : (
+            <table className="w-full text-left border-collapse">
+            <thead className="sticky top-0 bg-white">
+              <tr className="border-b border-[#E2E6EC] text-xs font-medium text-slate-500">
+                <th className="py-2.5 px-4">{t('Код', 'Code', lang)}</th>
+                <th className="py-2.5 px-3">{t('Номенклатура (1C:ERP)', 'Material (1C:ERP)', lang)}</th>
+                <th className="py-2.5 px-3">{t('Ўлчов', 'Unit', lang)}</th>
+                <th className="py-2.5 px-3 text-right">{t('Кирим', 'Inflow', lang)}</th>
+                <th className="py-2.5 px-3 text-right">{t('Чиқим', 'Outflow', lang)}</th>
+                <th className="py-2.5 px-4 text-right">{t('Қолдиқ', 'Balance', lang)}</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#E2E6EC] text-xs">
+              {(usoSnapshot?.stock ?? [])
+                .filter((item) => {
+                  const q = usoSearch.trim().toLowerCase();
+                  if (!q) return true;
+                  return (
+                    item.Номенклатура.toLowerCase().includes(q) ||
+                    (item.Код ?? '').toLowerCase().includes(q)
+                  );
+                })
+                .slice(0, 60)
+                .map((item, idx) => (
+                  <tr key={`${item.Код}-${idx}`} className="hover:bg-slate-50/70">
+                    <td className="py-2 px-4 font-mono text-[11px] text-slate-500 whitespace-nowrap">
+                      {item.Код}
+                    </td>
+                    <td className="py-2 px-3 text-slate-900">{item.Номенклатура.trim()}</td>
+                    <td className="py-2 px-3 text-slate-600 whitespace-nowrap">{item.ЕдИзм || '—'}</td>
+                    <td className="py-2 px-3 text-right font-mono tabular-nums text-slate-600">
+                      {Number(item.Приход || 0).toLocaleString('en-US')}
+                    </td>
+                    <td className="py-2 px-3 text-right font-mono tabular-nums text-slate-600">
+                      {Number(item.Расход || 0).toLocaleString('en-US')}
+                    </td>
+                    <td className="py-2 px-4 text-right font-mono tabular-nums font-semibold text-slate-900">
+                      {Number(item.Остаток || 0).toLocaleString('en-US')}
+                    </td>
+                  </tr>
+                ))}
+            </tbody>
+          </table>
+          )}
         </div>
       </section>
     </div>

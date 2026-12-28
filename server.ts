@@ -17,18 +17,41 @@ import {
   addDailyFotDelta,
   buildSummary,
   getDb,
+  getDbAsync,
   getLatestVerifiedWorkers,
   recalcActForObject,
   resetDb,
+  resetDbAsync,
   saveDb,
+  saveDbAsync,
+  withErpTransaction,
 } from './server/store';
 import { askFinancialAnalyst, generateExecutiveBrief } from './server/gemini';
+import {
+  attachAuthUser,
+  DEMO_ACCOUNTS,
+  loginWithPassword,
+  requestOtp,
+  requireRole,
+  verifyOtpLogin,
+  type AuthenticatedRequest,
+} from './server/auth';
+import {
+  getOneCConfigStatus,
+  getOneCSyncLogs,
+  getUso24Snapshot,
+  recordInboundWebhookLog,
+  runOneCComQuery,
+  syncToOneC,
+  type OneCSyncTarget,
+} from './server/onec';
 
 const app = express();
 const PORT = Number(process.env.PORT) || 3000;
 const isProd = process.env.NODE_ENV === 'production';
 
 app.use(express.json({ limit: '1mb' }));
+app.use(attachAuthUser);
 
 function makeId(prefix: string): string {
   return `${prefix}-${crypto.randomBytes(4).toString('hex')}`;
@@ -40,13 +63,83 @@ function csvCell(value: unknown): string {
   return `"${safe.replaceAll('"', '""')}"`;
 }
 
+// ---------- 0. AUTHENTICATION (JWT + PASSWORD + OTP) & RBAC ----------
+
+const loginSchema = z.object({
+  phone: z.string().min(5).max(30),
+  password: z.string().min(1).max(120),
+});
+
+app.post('/api/auth/login', async (req, res) => {
+  const parsed = loginSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Telefon va parolni kiriting.' });
+    return;
+  }
+  const result = await loginWithPassword(parsed.data.phone, parsed.data.password);
+  if (!result) {
+    res.status(401).json({ error: 'Telefon raqami yoki parol noto‘g‘ri.' });
+    return;
+  }
+  res.json(result);
+});
+
+app.post('/api/auth/otp/request', async (req, res) => {
+  const phone = typeof req.body?.phone === 'string' ? req.body.phone.trim() : '';
+  if (phone.length < 5) {
+    res.status(400).json({ error: 'Telefon raqamini kiriting.' });
+    return;
+  }
+  const result = await requestOtp(phone);
+  if (!result.ok) {
+    res.status(404).json({ error: result.error || 'Foydalanuvchi topilmadi.' });
+    return;
+  }
+  res.json(result);
+});
+
+app.post('/api/auth/otp/verify', async (req, res) => {
+  const phone = typeof req.body?.phone === 'string' ? req.body.phone.trim() : '';
+  const code = typeof req.body?.code === 'string' ? req.body.code.trim() : '';
+  if (phone.length < 5 || code.length < 4) {
+    res.status(400).json({ error: 'Telefon va 6 xonali kodni kiriting.' });
+    return;
+  }
+  const result = await verifyOtpLogin(phone, code);
+  if (!result) {
+    res.status(401).json({ error: 'OTP kod noto‘g‘ri yoki muddati tugagan.' });
+    return;
+  }
+  res.json(result);
+});
+
+app.get('/api/auth/me', (req: AuthenticatedRequest, res) => {
+  res.json({
+    authenticated: Boolean(req.authUser),
+    user: req.authUser ?? null,
+    authRequired: process.env.AUTH_REQUIRED === 'true',
+  });
+});
+
+app.get('/api/auth/demo-accounts', (_req, res) => {
+  res.json({
+    accounts: DEMO_ACCOUNTS.map((a) => ({
+      id: a.id,
+      full_name: a.full_name,
+      phone: a.phone,
+      role: a.role,
+      demo_password: a.demo_password,
+    })),
+  });
+});
+
 // ---------- READ ENDPOINTS ----------
 
-app.get('/api/erp', (req, res) => {
+app.get('/api/erp', async (req, res) => {
   const objectId = typeof req.query.objectId === 'string' && req.query.objectId !== 'ALL'
     ? req.query.objectId
     : undefined;
-  const db = getDb();
+  const db = await getDbAsync();
   const summary = buildSummary(db, objectId);
   res.json({ data: db, summary });
 });
@@ -68,8 +161,8 @@ app.get('/api/spec', (_req, res) => {
   }
 });
 
-app.post('/api/erp/reset', (_req, res) => {
-  const fresh = resetDb();
+app.post('/api/erp/reset', requireRole('FINANCE_AND_CFO'), async (_req, res) => {
+  const fresh = await resetDbAsync();
   res.json({ data: fresh, summary: buildSummary(fresh) });
 });
 
@@ -87,13 +180,13 @@ const createTimesheetSchema = z.object({
   note: z.string().max(400).optional(),
 });
 
-app.post('/api/timesheets', (req, res) => {
+app.post('/api/timesheets', requireRole('BRIGADIR', 'SITE_SUPERINTENDENT', 'DEPUTY_HEAD_OF_DEPT', 'FINANCE_AND_CFO'), async (req, res) => {
   const parsed = createTimesheetSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: 'Invalid timesheet payload', details: parsed.error.flatten() });
     return;
   }
-  const db = getDb();
+  const db = await getDbAsync();
   const project = db.projects_objects.find((p) => p.id === parsed.data.object_id);
   if (!project) {
     res.status(404).json({ error: 'Project object not found.' });
@@ -119,7 +212,7 @@ app.post('/api/timesheets', (req, res) => {
   };
 
   db.timesheets.unshift(ts);
-  saveDb(db);
+  await saveDbAsync(db);
   res.status(201).json({ item: ts, summary: buildSummary(db) });
 });
 
@@ -129,13 +222,13 @@ const verifyTimesheetSchema = z.object({
   note: z.string().max(400).optional(),
 });
 
-app.patch('/api/timesheets/:id/verify', (req, res) => {
+app.patch('/api/timesheets/:id/verify', requireRole('HR_OFFICER', 'DEPUTY_HEAD_OF_DEPT', 'FINANCE_AND_CFO'), async (req, res) => {
   const parsed = verifyTimesheetSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: 'Invalid verification payload', details: parsed.error.flatten() });
     return;
   }
-  const db = getDb();
+  const db = await getDbAsync();
   const ts = db.timesheets.find((t) => t.id === req.params.id);
   if (!ts) {
     res.status(404).json({ error: 'Timesheet not found.' });
@@ -186,7 +279,7 @@ app.patch('/api/timesheets/:id/verify', (req, res) => {
     }
   }
 
-  saveDb(db);
+  await saveDbAsync(db);
   res.json({ item: ts, summary: buildSummary(db) });
 });
 
@@ -201,13 +294,13 @@ const createFoodOrderSchema = z.object({
   portion_price: z.number().min(5000).max(200000).default(DEFAULT_PORTION_PRICE_UZS),
 });
 
-app.post('/api/food-orders', (req, res) => {
+app.post('/api/food-orders', requireRole('BRIGADIR', 'WORK_COORDINATOR', 'DEPUTY_HEAD_OF_DEPT', 'FINANCE_AND_CFO'), async (req, res) => {
   const parsed = createFoodOrderSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: 'Invalid food order payload', details: parsed.error.flatten() });
     return;
   }
-  const db = getDb();
+  const db = await getDbAsync();
   const project = db.projects_objects.find((p) => p.id === parsed.data.object_id);
   if (!project) {
     res.status(404).json({ error: 'Project object not found.' });
@@ -263,7 +356,7 @@ app.post('/api/food-orders', (req, res) => {
     });
   }
 
-  saveDb(db);
+  await saveDbAsync(db);
   res.status(201).json({ item: order, validation: check, summary: buildSummary(db) });
 });
 
@@ -272,13 +365,13 @@ const approveFoodSchema = z.object({
   note: z.string().max(300).optional(),
 });
 
-app.patch('/api/food-orders/:id/approve', (req, res) => {
+app.patch('/api/food-orders/:id/approve', requireRole('WORK_COORDINATOR', 'DEPUTY_HEAD_OF_DEPT', 'FINANCE_AND_CFO'), async (req, res) => {
   const parsed = approveFoodSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: 'Invalid food approval payload' });
     return;
   }
-  const db = getDb();
+  const db = await getDbAsync();
   const order = db.food_orders.find((o) => o.id === req.params.id);
   if (!order) {
     res.status(404).json({ error: 'Food order not found.' });
@@ -311,7 +404,7 @@ app.patch('/api/food-orders/:id/approve', (req, res) => {
     }
   }
 
-  saveDb(db);
+  await saveDbAsync(db);
   res.json({ item: order, summary: buildSummary(db) });
 });
 
@@ -328,13 +421,13 @@ const createTransportSchema = z.object({
   waiting_penalty: z.number().min(0).max(10_000_000).default(0),
 });
 
-app.post('/api/transport-orders', (req, res) => {
+app.post('/api/transport-orders', requireRole('BRIGADIR', 'SITE_SUPERINTENDENT', 'DEPUTY_HEAD_OF_DEPT', 'FINANCE_AND_CFO'), async (req, res) => {
   const parsed = createTransportSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: 'Invalid transport order payload', details: parsed.error.flatten() });
     return;
   }
-  const db = getDb();
+  const db = await getDbAsync();
   const project = db.projects_objects.find((p) => p.id === parsed.data.object_id);
   if (!project) {
     res.status(404).json({ error: 'Project object not found.' });
@@ -383,12 +476,12 @@ app.post('/api/transport-orders', (req, res) => {
     });
   }
 
-  saveDb(db);
+  await saveDbAsync(db);
   res.status(201).json({ item: order, evaluation: evalRes, summary: buildSummary(db) });
 });
 
-app.patch('/api/transport-orders/:id/optimize', (req, res) => {
-  const db = getDb();
+app.patch('/api/transport-orders/:id/optimize', requireRole('SITE_SUPERINTENDENT', 'DEPUTY_HEAD_OF_DEPT', 'FINANCE_AND_CFO'), async (req, res) => {
+  const db = await getDbAsync();
   const order = db.transport_orders.find((o) => o.id === req.params.id);
   if (!order) {
     res.status(404).json({ error: 'Transport order not found.' });
@@ -420,12 +513,12 @@ app.patch('/api/transport-orders/:id/optimize', (req, res) => {
     }
   }
 
-  saveDb(db);
+  await saveDbAsync(db);
   res.json({ item: order, summary: buildSummary(db) });
 });
 
-app.patch('/api/transport-orders/:id/approve', (req, res) => {
-  const db = getDb();
+app.patch('/api/transport-orders/:id/approve', requireRole('SITE_SUPERINTENDENT', 'DEPUTY_HEAD_OF_DEPT', 'FINANCE_AND_CFO'), async (req, res) => {
+  const db = await getDbAsync();
   const order = db.transport_orders.find((o) => o.id === req.params.id);
   if (!order) {
     res.status(404).json({ error: 'Transport order not found.' });
@@ -441,7 +534,7 @@ app.patch('/api/transport-orders/:id/approve', (req, res) => {
       recalcActForObject(db, order.object_id);
     }
   }
-  saveDb(db);
+  await saveDbAsync(db);
   res.json({ item: order, summary: buildSummary(db) });
 });
 
@@ -459,13 +552,13 @@ const createMaterialSchema = z.object({
   unit_price: z.number().positive().max(100_000_000),
 });
 
-app.post('/api/materials', (req, res) => {
+app.post('/api/materials', requireRole('BRIGADIR', 'SITE_SUPERINTENDENT', 'DEPUTY_HEAD_OF_DEPT', 'FINANCE_AND_CFO'), async (req, res) => {
   const parsed = createMaterialSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: 'Invalid material request payload', details: parsed.error.flatten() });
     return;
   }
-  const db = getDb();
+  const db = await getDbAsync();
   const project = db.projects_objects.find((p) => p.id === parsed.data.object_id);
   if (!project) {
     res.status(404).json({ error: 'Project object not found.' });
@@ -527,7 +620,7 @@ app.post('/api/materials', (req, res) => {
     });
   }
 
-  saveDb(db);
+  await saveDbAsync(db);
   res.status(201).json({ item, variance, summary: buildSummary(db) });
 });
 
@@ -537,13 +630,13 @@ const approveMaterialSchema = z.object({
   note: z.string().max(300).optional(),
 });
 
-app.patch('/api/materials/:id/approve', (req, res) => {
+app.patch('/api/materials/:id/approve', requireRole('SITE_SUPERINTENDENT', 'DEPUTY_HEAD_OF_DEPT', 'FINANCE_AND_CFO'), async (req, res) => {
   const parsed = approveMaterialSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: 'Invalid material approval payload' });
     return;
   }
-  const db = getDb();
+  const db = await getDbAsync();
   const item = db.material_requests.find((m) => m.id === req.params.id);
   if (!item) {
     res.status(404).json({ error: 'Material request not found.' });
@@ -565,14 +658,14 @@ app.patch('/api/materials/:id/approve', (req, res) => {
     }
   }
 
-  saveDb(db);
+  await saveDbAsync(db);
   res.json({ item, summary: buildSummary(db) });
 });
 
 // ---------- 5. RBP 9720 ACCOUNTS ----------
 
-app.patch('/api/rbp/:id/toggle-method', (req, res) => {
-  const db = getDb();
+app.patch('/api/rbp/:id/toggle-method', requireRole('DEPUTY_HEAD_OF_DEPT', 'FINANCE_AND_CFO'), async (req, res) => {
+  const db = await getDbAsync();
   const rbp = db.rbp_accounts.find((r) => r.id === req.params.id);
   if (!rbp) {
     res.status(404).json({ error: 'RBP account not found.' });
@@ -580,24 +673,24 @@ app.patch('/api/rbp/:id/toggle-method', (req, res) => {
   }
   rbp.amortization_method =
     rbp.amortization_method === 'LINEAR' ? 'PERCENTAGE_OF_COMPLETION' : 'LINEAR';
-  saveDb(db);
+  await saveDbAsync(db);
   res.json({ item: rbp, summary: buildSummary(db) });
 });
 
-app.patch('/api/rbp/:id/approve', (req, res) => {
-  const db = getDb();
+app.patch('/api/rbp/:id/approve', requireRole('DEPUTY_HEAD_OF_DEPT', 'FINANCE_AND_CFO'), async (req, res) => {
+  const db = await getDbAsync();
   const rbp = db.rbp_accounts.find((r) => r.id === req.params.id);
   if (!rbp) {
     res.status(404).json({ error: 'RBP account not found.' });
     return;
   }
   rbp.approved_by_deputy = true;
-  saveDb(db);
+  await saveDbAsync(db);
   res.json({ item: rbp, summary: buildSummary(db) });
 });
 
-app.post('/api/rbp/:id/writeoff', (req, res) => {
-  const db = getDb();
+app.post('/api/rbp/:id/writeoff', requireRole('DEPUTY_HEAD_OF_DEPT', 'FINANCE_AND_CFO'), async (req, res) => {
+  const db = await getDbAsync();
   const rbp = db.rbp_accounts.find((r) => r.id === req.params.id);
   if (!rbp) {
     res.status(404).json({ error: 'RBP account not found.' });
@@ -630,7 +723,7 @@ app.post('/api/rbp/:id/writeoff', (req, res) => {
     recalcActForObject(db, rbp.object_id);
   }
 
-  saveDb(db);
+  await saveDbAsync(db);
   res.json({ item: rbp, writeoffAmount, summary: buildSummary(db) });
 });
 
@@ -641,13 +734,13 @@ const updateReconciliationSchema = z.object({
   comment: z.string().max(400).optional(),
 });
 
-app.patch('/api/reconciliation/:id/status', (req, res) => {
+app.patch('/api/reconciliation/:id/status', requireRole('DEPUTY_HEAD_OF_DEPT', 'FINANCE_AND_CFO'), async (req, res) => {
   const parsed = updateReconciliationSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: 'Invalid status payload' });
     return;
   }
-  const db = getDb();
+  const db = await getDbAsync();
   const act = db.reconciliation_acts.find((a) => a.id === req.params.id);
   if (!act) {
     res.status(404).json({ error: 'Reconciliation act not found.' });
@@ -667,7 +760,7 @@ app.patch('/api/reconciliation/:id/status', (req, res) => {
       }
     }
   }
-  saveDb(db);
+  await saveDbAsync(db);
   res.json({ item: act, summary: buildSummary(db) });
 });
 
@@ -678,9 +771,9 @@ const resolveAlertSchema = z.object({
   role: z.string().optional(),
 });
 
-app.patch('/api/alerts/:id/resolve', (req, res) => {
+app.patch('/api/alerts/:id/resolve', requireRole('DEPUTY_HEAD_OF_DEPT', 'FINANCE_AND_CFO'), async (req, res) => {
   const parsed = resolveAlertSchema.safeParse(req.body ?? {});
-  const db = getDb();
+  const db = await getDbAsync();
   const alert = db.ai_audit_alerts.find((a) => a.id === req.params.id);
   if (!alert) {
     res.status(404).json({ error: 'Alert not found.' });
@@ -692,7 +785,7 @@ app.patch('/api/alerts/:id/resolve', (req, res) => {
     parsed.success && parsed.data.note?.trim()
       ? parsed.data.note.trim()
       : 'Масъул томонидан кўриб чиқилди ва ҳал қилинди.';
-  saveDb(db);
+  await saveDbAsync(db);
   res.json({ item: alert, summary: buildSummary(db) });
 });
 
@@ -710,7 +803,7 @@ app.post('/api/ai/ask', async (req, res) => {
     return;
   }
   try {
-    const db = getDb();
+    const db = await getDbAsync();
     const summary = buildSummary(db);
     const answer = await askFinancialAnalyst(
       parsed.data.question,
@@ -728,7 +821,7 @@ app.post('/api/ai/ask', async (req, res) => {
 app.post('/api/ai/brief', async (req, res) => {
   const lang: Lang = req.body?.lang === 'en' ? 'en' : 'uz';
   try {
-    const db = getDb();
+    const db = await getDbAsync();
     const summary = buildSummary(db);
     const brief = await generateExecutiveBrief(db, summary, lang);
     res.json({ brief });
@@ -738,10 +831,127 @@ app.post('/api/ai/brief', async (req, res) => {
   }
 });
 
-// ---------- 9. 1C ACCOUNTING CSV EXPORT ----------
+// ---------- 9. 1C ACCOUNTING CSV EXPORT & REST WEB-SERVICE ----------
 
-app.get('/api/export/1c-csv', (_req, res) => {
-  const db = getDb();
+app.get('/api/1c/status', (_req, res) => {
+  res.json(getOneCConfigStatus());
+});
+
+app.get('/api/1c/com/health', async (_req, res) => {
+  const result = await runOneCComQuery('health');
+  res.status(result.ok ? 200 : 503).json(result);
+});
+
+app.get('/api/1c/com/warehouses', async (_req, res) => {
+  const result = await runOneCComQuery('warehouses');
+  res.status(result.ok ? 200 : 503).json(result);
+});
+
+app.get('/api/1c/com/counterparties', async (req, res) => {
+  const search = typeof req.query.search === 'string' ? req.query.search.trim() : '';
+  const result = await runOneCComQuery('counterparties', { search });
+  res.status(result.ok ? 200 : 503).json(result);
+});
+
+app.get('/api/1c/com/stock', async (req, res) => {
+  const warehouse =
+    typeof req.query.warehouse === 'string' && req.query.warehouse.trim()
+      ? req.query.warehouse.trim()
+      : 'Центральный распределительный склад1';
+  const result = await runOneCComQuery('stock', { warehouse });
+  res.status(result.ok ? 200 : 503).json(result);
+});
+
+app.get('/api/1c/com/snapshot', (_req, res) => {
+  const snap = getUso24Snapshot();
+  if (!snap) {
+    res.status(404).json({ ok: false, error: 'USO24 snapshot not pulled yet.' });
+    return;
+  }
+  res.json(snap);
+});
+
+app.post('/api/1c/com/pull', async (_req, res) => {
+  const pullRes = await runOneCComQuery('pull');
+  if (!pullRes.ok) {
+    res.status(503).json(pullRes);
+    return;
+  }
+  res.json(getUso24Snapshot() ?? pullRes);
+});
+
+app.get('/api/1c/logs', async (_req, res) => {
+  const logs = await getOneCSyncLogs(20);
+  res.json({ status: getOneCConfigStatus(), logs });
+});
+
+app.post(
+  '/api/1c/sync',
+  requireRole('FINANCE_AND_CFO', 'DEPUTY_HEAD_OF_DEPT'),
+  async (req, res) => {
+    const rawTarget = typeof req.body?.target === 'string' ? req.body.target : 'ALL';
+    const validTargets: OneCSyncTarget[] = ['ALL', 'FOT', 'M29', 'RBP', 'RECONCILIATION'];
+    const target: OneCSyncTarget = validTargets.includes(rawTarget as OneCSyncTarget)
+      ? (rawTarget as OneCSyncTarget)
+      : 'ALL';
+    const db = await getDbAsync();
+    const log = await syncToOneC(db, target);
+    res.json({ log, status: getOneCConfigStatus() });
+  }
+);
+
+const inboundOneCSchema = z.object({
+  object_id: z.string().min(1),
+  ks2_accepted_uzs: z.number().min(0),
+  period_end: z.string().optional(),
+  external_doc_number: z.string().optional(),
+});
+
+app.post('/api/1c/webhook', async (req, res) => {
+  const expectedSecret = process.env.ONEC_WEBHOOK_SECRET?.trim();
+  if (expectedSecret) {
+    const provided = req.headers['x-1c-secret'];
+    if (provided !== expectedSecret) {
+      res.status(401).json({ error: 'Invalid 1C webhook secret.' });
+      return;
+    }
+  }
+
+  const parsed = inboundOneCSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Invalid 1C webhook payload', details: parsed.error.flatten() });
+    return;
+  }
+
+  const updated = await withErpTransaction((db) => {
+    const proj = db.projects_objects.find((p) => p.id === parsed.data.object_id);
+    if (!proj) return { result: null, dirty: false };
+    proj.ks2_accepted_total = parsed.data.ks2_accepted_uzs;
+    const act = db.reconciliation_acts.find((a) => a.object_id === proj.id);
+    if (act) {
+      act.total_credit = parsed.data.ks2_accepted_uzs;
+      if (parsed.data.period_end) act.period_end = parsed.data.period_end;
+      recalcActForObject(db, proj.id);
+    }
+    return { result: { project: proj, act }, dirty: true };
+  });
+
+  if (!updated) {
+    res.status(404).json({ error: 'Project object not found.' });
+    return;
+  }
+
+  await recordInboundWebhookLog(
+    1,
+    `1C KS-2 webhook applied for ${parsed.data.object_id} (${parsed.data.external_doc_number ?? 'no-doc'})`,
+    parsed.data
+  );
+
+  res.json({ ok: true, ...updated });
+});
+
+app.get('/api/export/1c-csv', async (_req, res) => {
+  const db = await getDbAsync();
   const headers = [
     'ObjectCode',
     'ObjectName',

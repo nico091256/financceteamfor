@@ -5,6 +5,7 @@ import {
   calculateFotTotal,
   detectRobustZScoreOutliers,
 } from '../src/utils/erpRules';
+import { ensurePgSchema, getPool, hasDatabaseUrl, withPgTransaction } from './db';
 import { createSeedDatabase } from './seedData';
 
 const BUNDLED_DATA_DIR = path.resolve(process.cwd(), 'data');
@@ -21,13 +22,77 @@ function ensureDir(): void {
   }
 }
 
+const USO24_SNAPSHOT_PATH = path.resolve(BUNDLED_DATA_DIR, 'uso24_snapshot.json');
+
+interface Uso24RawObject {
+  Наименование: string;
+  Группа?: string | null;
+}
+
+function applyUso24Objects(db: ErpDatabase): ErpDatabase {
+  if (!fs.existsSync(USO24_SNAPSHOT_PATH)) return db;
+  try {
+    const raw = JSON.parse(fs.readFileSync(USO24_SNAPSHOT_PATH, 'utf-8')) as {
+      construction_objects?: Uso24RawObject[];
+    };
+    const list = (raw.construction_objects ?? []).filter((o) => {
+      const name = (o.Наименование || '').trim();
+      const grp = (o.Группа || '').trim();
+      if (!name || name.startsWith('.')) return false;
+      if (grp === 'Завершенные' || grp === 'ORG_Внутренние организации') return false;
+      return true;
+    });
+    if (list.length === 0) return db;
+
+    const alreadyUso24 = db.projects_objects.some((p) => p.id.startsWith('uso24-'));
+    if (alreadyUso24) return db;
+
+    const demoIds = ['obj-tc7', 'obj-blv', 'obj-grd', 'obj-nst', 'obj-mgc'];
+    const usoProjects = list.map((o, idx) => {
+      const demoSource = idx < 5 ? db.projects_objects[idx] : undefined;
+      return {
+        id: `uso24-${idx + 1}`,
+        name: o.Наименование.trim(),
+        code: `USO-${String(idx + 1).padStart(3, '0')}`,
+        district: (o.Группа || 'USO24').replace(/^[A-Z]+_/, ''),
+        total_area_m2: demoSource?.total_area_m2 ?? 0,
+        completed_area_m2: demoSource?.completed_area_m2 ?? 0,
+        monthly_completed_m2: demoSource?.monthly_completed_m2 ?? 0,
+        budget_allocated: demoSource?.budget_allocated ?? 0,
+        ks2_accepted_total: demoSource?.ks2_accepted_total ?? 0,
+        status: 'ACTIVE' as const,
+        created_at: new Date().toISOString(),
+      };
+    });
+
+    const idMap = new Map<string, string>();
+    demoIds.forEach((oldId, idx) => {
+      if (usoProjects[idx]) idMap.set(oldId, usoProjects[idx].id);
+    });
+    const remap = (id: string) => idMap.get(id) ?? id;
+
+    db.projects_objects = usoProjects;
+    db.timesheets.forEach((t) => { t.object_id = remap(t.object_id); });
+    db.food_orders.forEach((f) => { f.object_id = remap(f.object_id); });
+    db.transport_orders.forEach((tr) => { tr.object_id = remap(tr.object_id); });
+    db.material_requests.forEach((m) => { m.object_id = remap(m.object_id); });
+    db.rbp_accounts.forEach((r) => { r.object_id = remap(r.object_id); });
+    db.reconciliation_acts.forEach((a) => { a.object_id = remap(a.object_id); });
+    db.ai_audit_alerts.forEach((al) => { al.object_id = remap(al.object_id); });
+    db.workers.forEach((w) => { w.object_id = remap(w.object_id); });
+    return db;
+  } catch {
+    return db;
+  }
+}
+
 export function getDb(): ErpDatabase {
   if (memoryDb) return memoryDb;
   ensureDir();
   if (fs.existsSync(STORE_PATH)) {
     try {
       const raw = fs.readFileSync(STORE_PATH, 'utf-8');
-      memoryDb = JSON.parse(raw) as ErpDatabase;
+      memoryDb = applyUso24Objects(JSON.parse(raw) as ErpDatabase);
       return memoryDb;
     } catch {
       // Fallback to fresh seed if store file is corrupt
@@ -36,14 +101,14 @@ export function getDb(): ErpDatabase {
   if (IS_VERCEL && fs.existsSync(BUNDLED_STORE_PATH)) {
     try {
       const raw = fs.readFileSync(BUNDLED_STORE_PATH, 'utf-8');
-      memoryDb = JSON.parse(raw) as ErpDatabase;
+      memoryDb = applyUso24Objects(JSON.parse(raw) as ErpDatabase);
       saveDb(memoryDb);
       return memoryDb;
     } catch {
       // Fallback to fresh seed if bundled store file is corrupt
     }
   }
-  memoryDb = createSeedDatabase();
+  memoryDb = applyUso24Objects(createSeedDatabase());
   saveDb(memoryDb);
   return memoryDb;
 }
@@ -57,9 +122,104 @@ export function saveDb(db: ErpDatabase): void {
 }
 
 export function resetDb(): ErpDatabase {
-  const fresh = createSeedDatabase();
+  const fresh = applyUso24Objects(createSeedDatabase());
   saveDb(fresh);
   return fresh;
+}
+
+export async function getDbAsync(): Promise<ErpDatabase> {
+  if (!hasDatabaseUrl()) {
+    return getDb();
+  }
+  await ensurePgSchema();
+  const res = await getPool().query<{ payload: ErpDatabase }>(
+    'SELECT payload FROM erp_state WHERE id = $1',
+    ['main']
+  );
+  if (res.rows[0]?.payload) {
+    memoryDb = res.rows[0].payload;
+    return res.rows[0].payload;
+  }
+  const initial = getDb();
+  await getPool().query(
+    `INSERT INTO erp_state (id, payload, updated_at)
+     VALUES ($1, $2::jsonb, NOW())
+     ON CONFLICT (id) DO NOTHING`,
+    ['main', JSON.stringify(initial)]
+  );
+  return initial;
+}
+
+export async function saveDbAsync(db: ErpDatabase): Promise<void> {
+  if (!hasDatabaseUrl()) {
+    saveDb(db);
+    return;
+  }
+  await withPgTransaction(async (client) => {
+    await client.query(
+      `INSERT INTO erp_state (id, payload, updated_at)
+       VALUES ($1, $2::jsonb, NOW())
+       ON CONFLICT (id) DO UPDATE SET payload = EXCLUDED.payload, updated_at = NOW()`,
+      ['main', JSON.stringify(db)]
+    );
+  });
+  memoryDb = db;
+}
+
+export async function resetDbAsync(): Promise<ErpDatabase> {
+  const fresh = applyUso24Objects(createSeedDatabase());
+  if (!hasDatabaseUrl()) {
+    saveDb(fresh);
+    return fresh;
+  }
+  await withPgTransaction(async (client) => {
+    await client.query(
+      `INSERT INTO erp_state (id, payload, updated_at)
+       VALUES ($1, $2::jsonb, NOW())
+       ON CONFLICT (id) DO UPDATE SET payload = EXCLUDED.payload, updated_at = NOW()`,
+      ['main', JSON.stringify(fresh)]
+    );
+  });
+  memoryDb = fresh;
+  return fresh;
+}
+
+export async function withErpTransaction<T>(
+  mutator: (db: ErpDatabase) => Promise<{ result: T; dirty?: boolean }> | { result: T; dirty?: boolean }
+): Promise<T> {
+  if (!hasDatabaseUrl()) {
+    const db = getDb();
+    const { result, dirty = true } = await mutator(db);
+    if (dirty) saveDb(db);
+    return result;
+  }
+
+  return withPgTransaction(async (client) => {
+    const existing = await client.query<{ payload: ErpDatabase }>(
+      'SELECT payload FROM erp_state WHERE id = $1 FOR UPDATE',
+      ['main']
+    );
+    let db = existing.rows[0]?.payload;
+    if (!db) {
+      db = getDb();
+      await client.query(
+        `INSERT INTO erp_state (id, payload, updated_at)
+         VALUES ($1, $2::jsonb, NOW())
+         ON CONFLICT (id) DO NOTHING`,
+        ['main', JSON.stringify(db)]
+      );
+    }
+
+    const { result, dirty = true } = await mutator(db);
+    if (dirty) {
+      await client.query(
+        `UPDATE erp_state SET payload = $2::jsonb, updated_at = NOW() WHERE id = $1`,
+        ['main', JSON.stringify(db)]
+      );
+      memoryDb = db;
+    }
+    return result;
+  });
 }
 
 export function getLatestVerifiedWorkers(db: ErpDatabase, objectId: string): number {
