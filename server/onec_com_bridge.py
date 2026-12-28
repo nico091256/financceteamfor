@@ -243,6 +243,58 @@ def cmd_pull_snapshot(warehouse_name: str = "Центральный распре
             Т.Наименование
         """,
     )
+    material_transfers = _query_rows(
+        conn,
+        """
+        ВЫБРАТЬ ПЕРВЫЕ 100
+            Т.Дата КАК Дата,
+            Т.Номер КАК Номер,
+            ПРЕДСТАВЛЕНИЕ(Т.СкладОтправитель) КАК Откуда,
+            ПРЕДСТАВЛЕНИЕ(Т.СкладПолучатель) КАК Куда,
+            ПРЕДСТАВЛЕНИЕ(Т.Ответственный) КАК Ответственный
+        ИЗ
+            Документ.ПеремещениеТоваров КАК Т
+        ГДЕ
+            НЕ Т.ПометкаУдаления
+            И Т.Проведен
+        УПОРЯДОЧИТЬ ПО
+            Т.Дата УБЫВ
+        """,
+    )
+    ks2_realizations = _query_rows(
+        conn,
+        """
+        ВЫБРАТЬ ПЕРВЫЕ 50
+            Т.Дата КАК Дата,
+            Т.Номер КАК Номер,
+            Т.СуммаДокумента КАК Сумма,
+            ПРЕДСТАВЛЕНИЕ(Т.Контрагент) КАК Контрагент,
+            ПРЕДСТАВЛЕНИЕ(Т.Организация) КАК Организация
+        ИЗ
+            Документ.РеализацияТоваровУслуг КАК Т
+        ГДЕ
+            НЕ Т.ПометкаУдаления
+            И Т.Проведен
+        УПОРЯДОЧИТЬ ПО
+            Т.Дата УБЫВ
+        """,
+    )
+    rbp_97_balances = _query_rows(
+        conn,
+        """
+        ВЫБРАТЬ ПЕРВЫЕ 50
+            Т.Счет.Код КАК КодСчета,
+            Т.Счет.Наименование КАК НаименованиеСчета,
+            ПРЕДСТАВЛЕНИЕ(Т.Организация) КАК Организация,
+            Т.СуммаОстатокДт КАК ОстатокДт
+        ИЗ
+            РегистрБухгалтерии.Хозрасчетный.Остатки(, Счет.Код ПОДОБНО "97%") КАК Т
+        ГДЕ
+            Т.СуммаОстатокДт <> 0
+        УПОРЯДОЧИТЬ ПО
+            Т.СуммаОстатокДт УБЫВ
+        """,
+    )
 
     snapshot = {
         "ok": True,
@@ -254,12 +306,18 @@ def cmd_pull_snapshot(warehouse_name: str = "Центральный распре
             "stock_items": len(stock),
             "counterparties": len(counterparties),
             "construction_objects": len(construction_objects),
+            "material_transfers": len(material_transfers),
+            "ks2_realizations": len(ks2_realizations),
+            "rbp_97_balances": len(rbp_97_balances),
         },
         "organizations": orgs,
         "warehouses": warehouses,
         "stock": stock,
         "counterparties": counterparties,
         "construction_objects": construction_objects,
+        "material_transfers": material_transfers,
+        "ks2_realizations": ks2_realizations,
+        "rbp_97_balances": rbp_97_balances,
     }
     out_path = ROOT_DIR / "data" / "uso24_snapshot.json"
     out_path.parent.mkdir(parents=True, exist_ok=True)

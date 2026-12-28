@@ -22,6 +22,14 @@ interface Uso24ConstructionObject {
   Группа: string | null;
 }
 
+interface Uso24Transfer {
+  Дата: string;
+  Номер: string;
+  Откуда: string | null;
+  Куда: string | null;
+  Ответственный: string | null;
+}
+
 interface Uso24Snapshot {
   ok: boolean;
   source: string;
@@ -32,9 +40,11 @@ interface Uso24Snapshot {
     stock_items: number;
     counterparties: number;
     construction_objects?: number;
+    material_transfers?: number;
   };
   stock?: Uso24StockRow[];
   construction_objects?: Uso24ConstructionObject[];
+  material_transfers?: Uso24Transfer[];
 }
 
 interface MaterialsViewProps {
@@ -71,7 +81,7 @@ export function MaterialsView({
   const [busyId, setBusyId] = useState<string | null>(null);
   const [usoSnapshot, setUsoSnapshot] = useState<Uso24Snapshot | null>(null);
   const [usoSearch, setUsoSearch] = useState('');
-  const [usoTab, setUsoTab] = useState<'stock' | 'objects'>('objects');
+  const [usoTab, setUsoTab] = useState<'stock' | 'objects' | 'transfers'>('transfers');
   const [pullingUso, setPullingUso] = useState(false);
 
   useEffect(() => {
@@ -401,6 +411,13 @@ export function MaterialsView({
             <div className="flex border border-[#E2E6EC] bg-[#F6F7F9] p-0.5 text-xs">
               <button
                 type="button"
+                onClick={() => setUsoTab('transfers')}
+                className={`px-2.5 py-1 font-medium ${usoTab === 'transfers' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500'}`}
+              >
+                {t('Кўчиришлар (М-29)', 'Transfers', lang)} ({usoSnapshot?.counts?.material_transfers ?? 0})
+              </button>
+              <button
+                type="button"
                 onClick={() => setUsoTab('objects')}
                 className={`px-2.5 py-1 font-medium ${usoTab === 'objects' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500'}`}
               >
@@ -433,7 +450,42 @@ export function MaterialsView({
           </div>
         </div>
         <div className="overflow-x-auto max-h-96">
-          {usoTab === 'objects' ? (
+          {usoTab === 'transfers' ? (
+            <table className="w-full text-left border-collapse">
+              <thead className="sticky top-0 bg-white">
+                <tr className="border-b border-[#E2E6EC] text-xs font-medium text-slate-500">
+                  <th className="py-2.5 px-4">{t('Сана / Ҳужжат №', 'Date / Doc №', lang)}</th>
+                  <th className="py-2.5 px-3">{t('Қаердан (Омбор)', 'From Warehouse', lang)}</th>
+                  <th className="py-2.5 px-3">{t('Қаерга (Объект омбори)', 'To Warehouse', lang)}</th>
+                  <th className="py-2.5 px-4">{t('Масъул', 'Responsible', lang)}</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#E2E6EC] text-xs">
+                {(usoSnapshot?.material_transfers ?? [])
+                  .filter((tr) => {
+                    const q = usoSearch.trim().toLowerCase();
+                    if (!q) return true;
+                    return (
+                      tr.Номер.toLowerCase().includes(q) ||
+                      (tr.Откуда ?? '').toLowerCase().includes(q) ||
+                      (tr.Куда ?? '').toLowerCase().includes(q) ||
+                      (tr.Ответственный ?? '').toLowerCase().includes(q)
+                    );
+                  })
+                  .map((tr, idx) => (
+                    <tr key={`${tr.Номер}-${idx}`} className="hover:bg-slate-50/70">
+                      <td className="py-2 px-4 whitespace-nowrap">
+                        <div className="font-mono font-medium text-slate-900">{tr.Номер}</div>
+                        <div className="font-mono text-[11px] text-slate-400">{tr.Дата.slice(0, 16)}</div>
+                      </td>
+                      <td className="py-2 px-3 text-slate-700">{tr.Откуда || '—'}</td>
+                      <td className="py-2 px-3 font-medium text-slate-900">{tr.Куда || '—'}</td>
+                      <td className="py-2 px-4 text-slate-600">{tr.Ответственный || '—'}</td>
+                    </tr>
+                  ))}
+              </tbody>
+            </table>
+          ) : usoTab === 'objects' ? (
             <table className="w-full text-left border-collapse">
               <thead className="sticky top-0 bg-white">
                 <tr className="border-b border-[#E2E6EC] text-xs font-medium text-slate-500">

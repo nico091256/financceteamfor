@@ -32,6 +32,14 @@ interface ReconciliationViewProps {
   onError: (msg: string) => void;
 }
 
+interface Uso24Ks2Doc {
+  Дата: string;
+  Номер: string;
+  Сумма: number;
+  Контрагент: string | null;
+  Организация: string | null;
+}
+
 export function ReconciliationView({
   db,
   selectedObjectId,
@@ -43,6 +51,7 @@ export function ReconciliationView({
   const [syncing1C, setSyncing1C] = useState(false);
   const [oneCStatus, setOneCStatus] = useState<OneCStatus | null>(null);
   const [oneCLogs, setOneCLogs] = useState<OneCSyncLog[]>([]);
+  const [usoKs2Docs, setUsoKs2Docs] = useState<Uso24Ks2Doc[]>([]);
 
   useEffect(() => {
     fetch('/api/1c/logs')
@@ -50,6 +59,12 @@ export function ReconciliationView({
       .then((data) => {
         if (data?.status) setOneCStatus(data.status);
         if (Array.isArray(data?.logs)) setOneCLogs(data.logs);
+      })
+      .catch(() => {});
+    fetch('/api/1c/com/snapshot')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (Array.isArray(data?.ks2_realizations)) setUsoKs2Docs(data.ks2_realizations);
       })
       .catch(() => {});
   }, []);
@@ -231,6 +246,47 @@ export function ReconciliationView({
                   </tr>
                 );
               })}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section className="bg-white border border-[#E2E6EC] no-print">
+        <div className="px-5 py-3.5 border-b border-[#E2E6EC] flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-xs font-semibold text-slate-900">
+              {t('USO24 (1C:ERP) — Сўнгги КС-2 / Реализация ҳужжатлари', 'USO24 (1C:ERP) — Live KS-2 / Realization Documents', lang)}
+            </h3>
+            <p className="text-[11px] text-slate-500 mt-0.5">
+              {t('1C:ERP Документ.РеализацияТоваровУслуг дан олинган реал ҳужжатлар.', 'Real documents pulled from 1C:ERP Документ.РеализацияТоваровУслуг.', lang)}
+            </p>
+          </div>
+          <span className="text-xs font-mono text-slate-500">{usoKs2Docs.length} {t('та ҳужжат', 'docs', lang)}</span>
+        </div>
+        <div className="overflow-x-auto max-h-72">
+          <table className="w-full text-left border-collapse text-xs">
+            <thead className="sticky top-0 bg-white">
+              <tr className="border-b border-[#E2E6EC] text-slate-500">
+                <th className="py-2 px-4">{t('Сана / №', 'Date / №', lang)}</th>
+                <th className="py-2 px-3">{t('Ташкилот', 'Organization', lang)}</th>
+                <th className="py-2 px-3">{t('Контрагент', 'Counterparty', lang)}</th>
+                <th className="py-2 px-4 text-right">{t('Сумма (UZS)', 'Amount (UZS)', lang)}</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#E2E6EC]">
+              {usoKs2Docs.map((doc, idx) => (
+                <tr key={`${doc.Номер}-${idx}`} className="hover:bg-slate-50/70">
+                  <td className="py-2 px-4 whitespace-nowrap">
+                    <span className="font-mono font-medium text-slate-900 mr-2">{doc.Номер}</span>
+                    <span className="font-mono text-[11px] text-slate-400">{doc.Дата.slice(0, 10)}</span>
+                  </td>
+                  <td className="py-2 px-3 text-slate-700">{doc.Организация || '—'}</td>
+                  <td className="py-2 px-3 text-slate-900">{doc.Контрагент || '—'}</td>
+                  <td className="py-2 px-4 text-right font-mono tabular-nums font-medium text-slate-900">
+                    {formatUZS(doc.Сумма)}
+                  </td>
+                </tr>
+              ))}
             </tbody>
           </table>
         </div>
