@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Download, Printer, RefreshCw } from 'lucide-react';
 import type { ErpDatabase, Lang, ReconciliationStatus } from '../types/erp';
 import { formatUZS } from '../utils/erpRules';
+import { safeJson } from '../utils/api';
 import { t } from '../utils/i18n';
 import { StatusText } from './StatusText';
 
@@ -61,10 +62,11 @@ export function ReconciliationView({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ target: 'ALL' }),
       });
-      const data = await res.json();
+      const data = await safeJson<{ status?: OneCStatus; log?: OneCSyncLog; error?: string }>(res);
       if (!res.ok) throw new Error(data.error || '1C sync failed.');
       if (data.status) setOneCStatus(data.status);
-      if (data.log) setOneCLogs((prev) => [data.log, ...prev].slice(0, 10));
+      const newLog = data.log;
+      if (newLog) setOneCLogs((prev) => [newLog, ...prev].slice(0, 10));
     } catch (err) {
       onError(err instanceof Error ? err.message : '1C sync failed.');
     } finally {

@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import type { ErpDatabase, Lang, MaterialUnit } from '../types/erp';
 import { evaluateMaterialVariance, formatUZS } from '../utils/erpRules';
+import { safeJson } from '../utils/api';
 import { t } from '../utils/i18n';
 import { StatusText } from './StatusText';
 
@@ -86,7 +87,7 @@ export function MaterialsView({
     setPullingUso(true);
     try {
       const res = await fetch('/api/1c/com/pull', { method: 'POST' });
-      const data = await res.json();
+      const data = await safeJson<Uso24Snapshot & { error?: string }>(res);
       if (!res.ok || !data.ok) {
         throw new Error(data.error || 'USO24 pull failed.');
       }

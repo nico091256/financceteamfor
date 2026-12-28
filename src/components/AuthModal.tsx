@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { KeyRound, ShieldCheck, Smartphone, X } from 'lucide-react';
 import type { Lang, UserRole } from '../types/erp';
+import { safeJson } from '../utils/api';
 import { ROLE_LABELS, t } from '../utils/i18n';
 
 export interface ClientAuthUser {
@@ -55,7 +56,7 @@ export function AuthModal({ lang, onClose, onAuthenticated }: AuthModalProps) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ phone, password }),
       });
-      const data = await res.json();
+      const data = await safeJson<{ token: string; user: ClientAuthUser; error?: string; dev_otp?: string }>(res);
       if (!res.ok) throw new Error(data.error || 'Login failed');
       onAuthenticated(data.token, data.user);
       onClose();
@@ -76,7 +77,7 @@ export function AuthModal({ lang, onClose, onAuthenticated }: AuthModalProps) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ phone }),
       });
-      const data = await res.json();
+      const data = await safeJson<{ token: string; user: ClientAuthUser; error?: string; dev_otp?: string }>(res);
       if (!res.ok) throw new Error(data.error || 'OTP request failed');
       setOtpSent(true);
       if (data.dev_otp) {
@@ -99,7 +100,7 @@ export function AuthModal({ lang, onClose, onAuthenticated }: AuthModalProps) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ phone, code: otpCode }),
       });
-      const data = await res.json();
+      const data = await safeJson<{ token: string; user: ClientAuthUser; error?: string; dev_otp?: string }>(res);
       if (!res.ok) throw new Error(data.error || 'OTP verification failed');
       onAuthenticated(data.token, data.user);
       onClose();

@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { safeJson } from '../utils/api';
 import {
   Bar,
   BarChart,
@@ -80,11 +81,11 @@ export function AiHubView({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ question: trimmed, lang }),
       });
-      const data = await res.json();
+      const data = await safeJson<{ answer?: string; error?: string }>(res);
       if (!res.ok) {
         throw new Error(data.error || 'AI service returned an error.');
       }
-      setAnswer(data.answer);
+      setAnswer(data.answer ?? '');
     } catch (err) {
       setAiError(err instanceof Error ? err.message : 'Unable to reach AI analyst.');
     } finally {
@@ -102,11 +103,11 @@ export function AiHubView({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ lang }),
       });
-      const data = await res.json();
+      const data = await safeJson<{ brief?: string; error?: string }>(res);
       if (!res.ok) {
         throw new Error(data.error || 'Brief generation failed.');
       }
-      setAnswer(data.brief);
+      setAnswer(data.brief ?? '');
     } catch (err) {
       setAiError(err instanceof Error ? err.message : 'Unable to generate executive brief.');
     } finally {

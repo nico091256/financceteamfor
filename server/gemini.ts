@@ -20,23 +20,26 @@ function getAiClient(): GoogleGenAI {
 }
 
 function buildContextSnapshot(db: ErpDatabase, summary: ErpSummary): string {
-  const projects = db.projects_objects.map((p) => {
-    const act = db.reconciliation_acts.find((a) => a.object_id === p.id);
-    const costM2 =
-      p.completed_area_m2 > 0 && act
-        ? Math.round(act.total_debit / p.completed_area_m2)
-        : 0;
-    return {
-      code: p.code,
-      name: p.name,
-      budget_uzs: p.budget_allocated,
-      debit_uzs: act?.total_debit ?? 0,
-      ks2_credit_uzs: act?.total_credit ?? 0,
-      saldo_uzs: act?.closing_saldo ?? 0,
-      three_way_match_pct: act?.three_way_match_rate ?? 0,
-      cost_per_m2_uzs: costM2,
-    };
-  });
+  const projects = db.projects_objects
+    .map((p) => {
+      const act = db.reconciliation_acts.find((a) => a.object_id === p.id);
+      const costM2 =
+        p.completed_area_m2 > 0 && act
+          ? Math.round(act.total_debit / p.completed_area_m2)
+          : 0;
+      return {
+        code: p.code,
+        name: p.name,
+        budget_uzs: p.budget_allocated,
+        debit_uzs: act?.total_debit ?? 0,
+        ks2_credit_uzs: act?.total_credit ?? 0,
+        saldo_uzs: act?.closing_saldo ?? 0,
+        three_way_match_pct: act?.three_way_match_rate ?? 0,
+        cost_per_m2_uzs: costM2,
+      };
+    })
+    .filter((p) => p.debit_uzs > 0 || p.budget_uzs > 0)
+    .slice(0, 20);
 
   const activeAlerts = db.ai_audit_alerts
     .filter((a) => !a.is_resolved)
@@ -238,18 +241,23 @@ export async function askFinancialAnalyst(
         ? 'Respond clearly in Uzbek (Cyrillic script, matching Discover Invest terminology like ФОТ, М-29, РБП 9720, Акт сверки, КС-2).'
         : 'Respond clearly in English while keeping Uzbek/accounting acronyms (FOT, M-29, RBP 9720, KS-2) accurate.';
 
-    const interaction = await ai.interactions.create({
-      model: 'gemini-helium',
-      system_instruction: [
-        'You are the Executive Financial AI Analyst for Discover Invest Finishing Department ERP.',
-        'Analyze strictly using the JSON financial snapshot provided below. Do not invent numbers.',
-        'Be concise, executive-ready, structured with short headings or bullet points, and highlight concrete UZS savings and recommended actions.',
-        languageDirective,
-      ].join(' '),
-      input: `LIVE ERP SNAPSHOT:\n${snapshot}\n\nUSER QUESTION:\n${question}`,
-      generation_config: { thinking_level: 'low' },
-      store: false,
-    });
+    const interaction = await Promise.race([
+      ai.interactions.create({
+        model: 'gemini-helium',
+        system_instruction: [
+          'You are the Executive Financial AI Analyst for Discover Invest Finishing Department ERP.',
+          'Analyze strictly using the JSON financial snapshot provided below. Do not invent numbers.',
+          'Be concise, executive-ready, structured with short headings or bullet points, and highlight concrete UZS savings and recommended actions.',
+          languageDirective,
+        ].join(' '),
+        input: `LIVE ERP SNAPSHOT:\n${snapshot}\n\nUSER QUESTION:\n${question}`,
+        generation_config: { thinking_level: 'low' },
+        store: false,
+      }),
+      new Promise<never>((_, reject) =>
+        setTimeout(() => reject(new Error('Gemini API timeout')), 7500)
+      ),
+    ]);
 
     const text = interaction.output_text?.trim();
     if (!text) {

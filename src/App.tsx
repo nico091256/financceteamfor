@@ -17,6 +17,7 @@ import {
   X,
 } from 'lucide-react';
 import type { ErpDatabase, ErpSummary, Lang, UserRole } from './types/erp';
+import { safeJson } from './utils/api';
 import { ROLE_LABELS, t } from './utils/i18n';
 import { AuthModal, type ClientAuthUser } from './components/AuthModal';
 import { ExecutiveView } from './components/ExecutiveView';
@@ -125,7 +126,7 @@ export default function App() {
       if (!res.ok) {
         throw new Error(`Server returned HTTP ${res.status}`);
       }
-      const json = (await res.json()) as { data: ErpDatabase; summary: ErpSummary };
+      const json = await safeJson<{ data: ErpDatabase; summary: ErpSummary }>(res);
       setDb(json.data);
       setSummary(json.summary);
       setErrorMsg(null);
