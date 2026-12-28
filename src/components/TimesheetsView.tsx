@@ -1,8 +1,60 @@
 import React, { useState } from 'react';
+import { Download, FileSpreadsheet, Upload } from 'lucide-react';
+import * as XLSX from 'xlsx';
 import type { ErpDatabase, Lang, ShiftType } from '../types/erp';
+import { safeJson } from '../utils/api';
 import { calculateFotTotal, formatUZS } from '../utils/erpRules';
 import { labelStatus, t } from '../utils/i18n';
 import { StatusText } from './StatusText';
+
+interface ParsedExcelRow {
+  object_query: string;
+  matched_object_name: string | null;
+  brigadir_name: string;
+  date: string;
+  shift_type: ShiftType;
+  hours_per_worker: number;
+  avg_hourly_rate: number;
+  bonus_fund: number;
+  total_workers_reported: number;
+  verified_workers: number | null;
+  note?: string;
+}
+
+function normalizeExcelDate(raw: unknown): string {
+  if (typeof raw === 'number' && raw > 20000) {
+    const parsed = XLSX.SSF.parse_date_code(raw);
+    if (parsed) {
+      const m = String(parsed.m).padStart(2, '0');
+      const d = String(parsed.d).padStart(2, '0');
+      return `${parsed.y}-${m}-${d}`;
+    }
+  }
+  const s = String(raw ?? '').trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+  const dmy = s.match(/^(\d{2})\.(\d{2})\.(\d{4})$/);
+  if (dmy) return `${dmy[3]}-${dmy[2]}-${dmy[1]}`;
+  return new Date().toISOString().slice(0, 10);
+}
+
+function normalizeShift(raw: unknown): ShiftType {
+  const s = String(raw ?? '').trim().toUpperCase();
+  if (s.includes('NIGHT') || s.includes('ТУН')) return 'NIGHT';
+  if (s.includes('HOLIDAY') || s.includes('БАЙРАМ')) return 'HOLIDAY';
+  if (s.includes('OVER') || s.includes('ҚЎШИМЧА')) return 'OVERTIME';
+  return 'DAY';
+}
+
+function pickField(obj: Record<string, unknown>, candidates: string[]): unknown {
+  const keys = Object.keys(obj);
+  for (const cand of candidates) {
+    const found = keys.find((k) => k.toLowerCase().includes(cand.toLowerCase()));
+    if (found !== undefined && obj[found] !== undefined && obj[found] !== '') {
+      return obj[found];
+    }
+  }
+  return undefined;
+}
 
 interface TimesheetsViewProps {
   db: ErpDatabase;
@@ -34,6 +86,147 @@ export function TimesheetsView({
 
   const [verifiedInputs, setVerifiedInputs] = useState<Record<string, string>>({});
   const [processingId, setProcessingId] = useState<string | null>(null);
+  const [excelRows, setExcelRows] = useState<ParsedExcelRow[]>([]);
+  const [excelFileName, setExcelFileName] = useState<string | null>(null);
+  const [importingExcel, setImportingExcel] = useState(false);
+  const [importNotice, setImportNotice] = useState<string | null>(null);
+
+  function handleDownloadTemplate() {
+    const sampleObjects = db.projects_objects.slice(0, 3);
+    const today = new Date().toISOString().slice(0, 10);
+    const templateRows = (sampleObjects.length > 0 ? sampleObjects : [{ name: '21 сонли мехрибонлик уйи' }]).map(
+      (p, idx) => ({
+        'Объект': p.name,
+        'Бригадир': idx === 0 ? 'Шерзод Каримов' : 'Бахтиёр Йўлдошев',
+        'Сана': today,
+        'Смена': 'DAY',
+        'Ишчилар (киритилган)': 40 + idx * 5,
+        'HR тасдиқлаган': 38 + idx * 5,
+        'Соат': 8,
+        'Ставка (UZS/с)': 31000,
+        'Премия (UZS)': 0,
+        'Изоҳ': 'HR кунлик табель',
+      })
+    );
+    const ws = XLSX.utils.json_to_sheet(templateRows);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Tabel');
+    XLSX.writeFile(wb, `discover_invest_hr_tabel_${today}.xlsx`);
+  }
+
+  async function handleExcelFileChange(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setImportNotice(null);
+    setExcelFileName(file.name);
+    try {
+      const buf = await file.arrayBuffer();
+      const wb = XLSX.read(buf, { type: 'array' });
+      const firstSheet = wb.SheetNames[0];
+      if (!firstSheet) throw new Error('Excel файли бўш.');
+      const rawRows = XLSX.utils.sheet_to_json<Record<string, unknown>>(wb.Sheets[firstSheet], {
+        defval: '',
+      });
+      const parsed: ParsedExcelRow[] = rawRows
+        .map((r): ParsedExcelRow | null => {
+          const objRaw = String(
+            pickField(r, ['объект', 'obyekt', 'object', 'направление', 'проект']) ?? ''
+          ).trim();
+          if (!objRaw) return null;
+          const q = objRaw.toLowerCase();
+          const match = db.projects_objects.find(
+            (p) =>
+              p.id.toLowerCase() === q ||
+              p.code.toLowerCase() === q ||
+              p.name.trim().toLowerCase() === q ||
+              p.name.trim().toLowerCase().includes(q)
+          );
+          const reported = Number(
+            pickField(r, ['киритилган', 'ишчилар', 'reported', 'workers', 'рабочих']) ?? 0
+          );
+          const verifiedRaw = pickField(r, ['тасдиқ', 'tasdiq', 'hr', 'verified', 'факт']);
+          const verified =
+            verifiedRaw !== undefined && verifiedRaw !== '' && !Number.isNaN(Number(verifiedRaw))
+              ? Math.max(0, Math.round(Number(verifiedRaw)))
+              : null;
+          return {
+            object_query: objRaw,
+            matched_object_name: match?.name ?? null,
+            brigadir_name:
+              String(pickField(r, ['бригадир', 'brigadir', 'мастер', 'масъул']) ?? 'HR Excel Import').trim() ||
+              'HR Excel Import',
+            date: normalizeExcelDate(pickField(r, ['сана', 'дата', 'sana', 'date'])),
+            shift_type: normalizeShift(pickField(r, ['смена', 'smena', 'shift'])),
+            hours_per_worker: Math.max(1, Number(pickField(r, ['соат', 'часы', 'soat', 'hours']) ?? 8) || 8),
+            avg_hourly_rate: Math.max(
+              5000,
+              Number(pickField(r, ['ставка', 'stavka', 'rate']) ?? 31000) || 31000
+            ),
+            bonus_fund: Math.max(0, Number(pickField(r, ['премия', 'bonus']) ?? 0) || 0),
+            total_workers_reported: Math.max(1, Math.round(reported || verified || 1)),
+            verified_workers: verified,
+            note: String(pickField(r, ['изоҳ', 'izoh', 'note', 'коммент']) ?? '').trim() || undefined,
+          };
+        })
+        .filter((x): x is ParsedExcelRow => x !== null);
+
+      if (parsed.length === 0) {
+        throw new Error('Excel жадвалида «Объект» устуни топилмади ёки сатрлар бўш.');
+      }
+      setExcelRows(parsed);
+    } catch (err) {
+      setExcelRows([]);
+      onError(err instanceof Error ? err.message : 'Excel ўқишда хатолик.');
+    } finally {
+      e.target.value = '';
+    }
+  }
+
+  async function handleConfirmExcelImport() {
+    if (excelRows.length === 0) return;
+    setImportingExcel(true);
+    setImportNotice(null);
+    try {
+      const res = await fetch('/api/timesheets/import', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          rows: excelRows.map((r) => ({
+            object_query: r.object_query,
+            brigadir_name: r.brigadir_name,
+            date: r.date,
+            shift_type: r.shift_type,
+            hours_per_worker: r.hours_per_worker,
+            avg_hourly_rate: r.avg_hourly_rate,
+            bonus_fund: r.bonus_fund,
+            total_workers_reported: r.total_workers_reported,
+            verified_workers: r.verified_workers,
+            note: r.note,
+          })),
+        }),
+      });
+      const data = await safeJson<{
+        imported_count?: number;
+        unmatched_count?: number;
+        error?: string;
+      }>(res);
+      if (!res.ok) {
+        throw new Error(data.error || 'Excel import failed.');
+      }
+      setImportNotice(
+        `${data.imported_count ?? 0} ${t('та табель юкланди', 'timesheets imported', lang)}${
+          data.unmatched_count ? ` (${data.unmatched_count} ${t('та топилмади', 'unmatched', lang)})` : ''
+        }`
+      );
+      setExcelRows([]);
+      setExcelFileName(null);
+      await onRefresh();
+    } catch (err) {
+      onError(err instanceof Error ? err.message : 'Excel import failed.');
+    } finally {
+      setImportingExcel(false);
+    }
+  }
 
   const rows =
     selectedObjectId === 'ALL'
@@ -66,7 +259,7 @@ export function TimesheetsView({
         }),
       });
       if (!res.ok) {
-        const err = await res.json();
+        const err = await safeJson<{ error?: string }>(res);
         throw new Error(err.error || 'Failed to submit timesheet.');
       }
       await onRefresh();
@@ -91,7 +284,7 @@ export function TimesheetsView({
         }),
       });
       if (!res.ok) {
-        const err = await res.json();
+        const err = await safeJson<{ error?: string }>(res);
         throw new Error(err.error || 'Verification failed.');
       }
       await onRefresh();
@@ -104,6 +297,113 @@ export function TimesheetsView({
 
   return (
     <div className="space-y-6">
+      {/* HR Excel (.xlsx) Bulk Import */}
+      <section className="bg-white border border-[#E2E6EC] p-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
+              <FileSpreadsheet className="h-4 w-4 text-[#0F2942]" aria-hidden="true" />
+              {t('HR дан олинган Excel (.xlsx) табелни юклаш', 'Import HR Timesheet from Excel (.xlsx)', lang)}
+            </h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              {t(
+                'Устунлар: Объект, Бригадир, Сана, Смена, Ишчилар (киритилган), HR тасдиқлаган, Соат, Ставка, Премия.',
+                'Columns: Object, Brigadir, Date, Shift, Workers, HR Verified, Hours, Rate, Bonus.',
+                lang
+              )}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={handleDownloadTemplate}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium border border-[#E2E6EC] text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+            >
+              <Download className="h-3.5 w-3.5" aria-hidden="true" />
+              {t('Намуна (.xlsx)', 'Template (.xlsx)', lang)}
+            </button>
+            <label className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-[#0F2942] text-white hover:bg-[#163858] cursor-pointer whitespace-nowrap">
+              <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+              {t('Excel (.xlsx) танлаш', 'Choose Excel (.xlsx)', lang)}
+              <input
+                type="file"
+                accept=".xlsx,.xls,.csv"
+                onChange={handleExcelFileChange}
+                className="sr-only"
+              />
+            </label>
+          </div>
+        </div>
+
+        {importNotice && (
+          <div className="mt-3 px-3 py-2 text-xs bg-emerald-50 border border-emerald-200 text-emerald-800">
+            {importNotice}
+          </div>
+        )}
+
+        {excelRows.length > 0 && (
+          <div className="mt-4 border border-[#E2E6EC]">
+            <div className="px-4 py-2.5 bg-[#F6F7F9] border-b border-[#E2E6EC] flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="font-medium text-slate-800">
+                {excelFileName} — {excelRows.length} {t('та сатр ўқилди', 'rows parsed', lang)}
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setExcelRows([]);
+                    setExcelFileName(null);
+                  }}
+                  className="px-2.5 py-1 text-xs border border-[#E2E6EC] bg-white text-slate-600 hover:text-slate-900"
+                >
+                  {t('Бекор қилиш', 'Cancel', lang)}
+                </button>
+                <button
+                  type="button"
+                  disabled={importingExcel}
+                  onClick={handleConfirmExcelImport}
+                  className="px-3 py-1 text-xs font-medium bg-emerald-700 text-white hover:bg-emerald-800 disabled:opacity-50"
+                >
+                  {importingExcel
+                    ? t('Юкланмоқда...', 'Importing...', lang)
+                    : t('Тизимга юклаш', 'Import to ERP', lang)}
+                </button>
+              </div>
+            </div>
+            <div className="overflow-x-auto max-h-56">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr className="border-b border-[#E2E6EC] text-slate-500">
+                    <th className="py-2 px-3">{t('Excel Объект', 'Excel Object', lang)}</th>
+                    <th className="py-2 px-3">{t('Тизимдаги мослик', 'Matched Project', lang)}</th>
+                    <th className="py-2 px-3">{t('Сана', 'Date', lang)}</th>
+                    <th className="py-2 px-3 text-right">{t('Киритилди', 'Reported', lang)}</th>
+                    <th className="py-2 px-3 text-right">{t('HR тасдиқ', 'HR Verified', lang)}</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#E2E6EC]">
+                  {excelRows.slice(0, 30).map((r, i) => (
+                    <tr key={i}>
+                      <td className="py-1.5 px-3 text-slate-800">{r.object_query}</td>
+                      <td className="py-1.5 px-3">
+                        {r.matched_object_name ? (
+                          <span className="text-emerald-700 font-medium">{r.matched_object_name}</span>
+                        ) : (
+                          <span className="text-red-600">{t('Топилмади', 'Not found', lang)}</span>
+                        )}
+                      </td>
+                      <td className="py-1.5 px-3 font-mono text-slate-600">{r.date}</td>
+                      <td className="py-1.5 px-3 text-right font-mono">{r.total_workers_reported}</td>
+                      <td className="py-1.5 px-3 text-right font-mono">{r.verified_workers ?? '—'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+      </section>
+
       {/* Submission Form */}
       <section className="bg-white border border-[#E2E6EC] p-5">
         <div className="mb-4">

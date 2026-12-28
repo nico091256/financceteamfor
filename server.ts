@@ -283,6 +283,127 @@ app.patch('/api/timesheets/:id/verify', requireRole('HR_OFFICER', 'DEPUTY_HEAD_O
   res.json({ item: ts, summary: buildSummary(db) });
 });
 
+const importTimesheetsSchema = z.object({
+  rows: z
+    .array(
+      z.object({
+        object_query: z.string().min(1),
+        brigadir_name: z.string().min(1).max(120).default('HR Excel Import'),
+        date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+        shift_type: z.enum(['DAY', 'NIGHT', 'HOLIDAY', 'OVERTIME']).default('DAY'),
+        hours_per_worker: z.number().min(1).max(16).default(8),
+        avg_hourly_rate: z.number().min(5000).max(200000).default(31000),
+        bonus_fund: z.number().min(0).max(500_000_000).default(0),
+        total_workers_reported: z.number().int().min(1).max(500),
+        verified_workers: z.number().int().min(0).max(500).nullable().optional(),
+        note: z.string().max(400).optional(),
+      })
+    )
+    .min(1)
+    .max(500),
+});
+
+app.post(
+  '/api/timesheets/import',
+  requireRole('HR_OFFICER', 'BRIGADIR', 'DEPUTY_HEAD_OF_DEPT', 'FINANCE_AND_CFO'),
+  async (req, res) => {
+    const parsed = importTimesheetsSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Invalid Excel import payload', details: parsed.error.flatten() });
+      return;
+    }
+
+    const db = await getDbAsync();
+    const imported: unknown[] = [];
+    const unmatched: string[] = [];
+
+    for (const row of parsed.data.rows) {
+      const q = row.object_query.trim().toLowerCase();
+      const project = db.projects_objects.find(
+        (p) =>
+          p.id.toLowerCase() === q ||
+          p.code.toLowerCase() === q ||
+          p.name.trim().toLowerCase() === q ||
+          p.name.trim().toLowerCase().includes(q)
+      );
+      if (!project) {
+        unmatched.push(row.object_query);
+        continue;
+      }
+
+      const hasVerified =
+        typeof row.verified_workers === 'number' && !Number.isNaN(row.verified_workers);
+      const verifiedCount = hasVerified ? row.verified_workers! : null;
+
+      const ts = {
+        id: makeId('ts'),
+        object_id: project.id,
+        brigadir_id: 'usr-hr1',
+        brigadir_name: row.brigadir_name.trim(),
+        date: row.date,
+        shift_type: row.shift_type,
+        hours_per_worker: row.hours_per_worker,
+        avg_hourly_rate: row.avg_hourly_rate,
+        bonus_fund: row.bonus_fund,
+        total_workers_reported: row.total_workers_reported,
+        total_workers_verified: verifiedCount,
+        status: hasVerified ? ('HR_APPROVED' as const) : ('SUBMITTED' as const),
+        hr_verifier_id: hasVerified ? 'usr-hr1' : null,
+        note: row.note?.trim() || 'HR .xlsx import',
+        created_at: new Date().toISOString(),
+      };
+
+      db.timesheets.unshift(ts);
+      if (hasVerified && verifiedCount !== null) {
+        addDailyFotDelta(
+          db,
+          project.id,
+          verifiedCount,
+          ts.hours_per_worker,
+          ts.avg_hourly_rate,
+          ts.bonus_fund
+        );
+        const diff = ts.total_workers_reported - verifiedCount;
+        if (diff > 0) {
+          const saved = Math.round(diff * ts.hours_per_worker * ts.avg_hourly_rate);
+          db.ai_audit_alerts.unshift({
+            id: makeId('al'),
+            object_id: project.id,
+            module_origin: 'TABEL',
+            severity: diff >= 5 ? 'HIGH' : 'MEDIUM',
+            title_uz: `Excel табелда ${diff} нафар тасдиқланмаган ишчи аниқланди`,
+            title_en: `${diff} unverified workers detected in Excel timesheet`,
+            description_uz: `${project.name}: ${ts.total_workers_reported} киритилди, HR ${verifiedCount} нафарини тасдиқлади. ФОТ тежамкорлиги: ${saved.toLocaleString('en-US')} сўм.`,
+            description_en: `${project.name}: ${ts.total_workers_reported} reported, HR verified ${verifiedCount}. Payroll saved: ${saved.toLocaleString('en-US')} UZS.`,
+            financial_risk_sum: saved,
+            is_resolved: true,
+            resolved_by: 'usr-hr1',
+            resolution_note: 'HR Excel импортида автоматик текширилди.',
+            created_at: new Date().toISOString(),
+          });
+        }
+      }
+      imported.push(ts);
+    }
+
+    if (imported.length === 0) {
+      res.status(400).json({
+        error: `Ҳеч бир объект топилмади (${unmatched.slice(0, 3).join(', ')})`,
+        unmatched,
+      });
+      return;
+    }
+
+    await saveDbAsync(db);
+    res.status(201).json({
+      imported_count: imported.length,
+      unmatched_count: unmatched.length,
+      unmatched,
+      summary: buildSummary(db),
+    });
+  }
+);
+
 // ---------- 2. FOOD ORDERS (ОВҚАТ БУЮРТМАЛАРИ) ----------
 
 const createFoodOrderSchema = z.object({
