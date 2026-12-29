@@ -22,12 +22,20 @@ interface Uso24ConstructionObject {
   Группа: string | null;
 }
 
+interface Uso24TransferItem {
+  Код: string;
+  Номенклатура: string;
+  ЕдИзм: string;
+  Колво: number;
+}
+
 interface Uso24Transfer {
   Дата: string;
   Номер: string;
   Откуда: string | null;
   Куда: string | null;
   Ответственный: string | null;
+  items?: Uso24TransferItem[];
 }
 
 interface Uso24Snapshot {
@@ -82,6 +90,7 @@ export function MaterialsView({
   const [usoSnapshot, setUsoSnapshot] = useState<Uso24Snapshot | null>(null);
   const [usoSearch, setUsoSearch] = useState('');
   const [usoTab, setUsoTab] = useState<'stock' | 'objects' | 'transfers'>('transfers');
+  const [expandedTransferNo, setExpandedTransferNo] = useState<string | null>(null);
   const [pullingUso, setPullingUso] = useState(false);
 
   useEffect(() => {
@@ -472,17 +481,67 @@ export function MaterialsView({
                       (tr.Ответственный ?? '').toLowerCase().includes(q)
                     );
                   })
-                  .map((tr, idx) => (
-                    <tr key={`${tr.Номер}-${idx}`} className="hover:bg-slate-50/70">
-                      <td className="py-2 px-4 whitespace-nowrap">
-                        <div className="font-mono font-medium text-slate-900">{tr.Номер}</div>
-                        <div className="font-mono text-[11px] text-slate-400">{tr.Дата.slice(0, 16)}</div>
-                      </td>
-                      <td className="py-2 px-3 text-slate-700">{tr.Откуда || '—'}</td>
-                      <td className="py-2 px-3 font-medium text-slate-900">{tr.Куда || '—'}</td>
-                      <td className="py-2 px-4 text-slate-600">{tr.Ответственный || '—'}</td>
-                    </tr>
-                  ))}
+                  .map((tr, idx) => {
+                    const isOpen = expandedTransferNo === tr.Номер;
+                    const items = tr.items ?? [];
+                    return (
+                      <React.Fragment key={`${tr.Номер}-${idx}`}>
+                        <tr
+                          onClick={() => setExpandedTransferNo(isOpen ? null : tr.Номер)}
+                          className="hover:bg-slate-50 cursor-pointer"
+                        >
+                          <td className="py-2 px-4 whitespace-nowrap">
+                            <div className="font-mono font-medium text-[#0F2942]">{tr.Номер}</div>
+                            <div className="font-mono text-[11px] text-slate-400">{tr.Дата.slice(0, 16)}</div>
+                          </td>
+                          <td className="py-2 px-3 text-slate-700">{tr.Откуда || '—'}</td>
+                          <td className="py-2 px-3 font-medium text-slate-900">
+                            {tr.Куда || '—'}
+                            {items.length > 0 && (
+                              <span className="ml-2 text-[10px] font-mono px-1.5 py-0.5 bg-slate-100 text-slate-600">
+                                {items.length} {t('позиция', 'items', lang)}
+                              </span>
+                            )}
+                          </td>
+                          <td className="py-2 px-4 text-slate-600">{tr.Ответственный || '—'}</td>
+                        </tr>
+                        {isOpen && (
+                          <tr className="bg-[#F6F7F9]">
+                            <td colSpan={4} className="px-6 py-3">
+                              {items.length === 0 ? (
+                                <span className="text-xs text-slate-500">
+                                  {t('Ушбу ҳужжатда товар сатрлари топилмади.', 'No line items found for this document.', lang)}
+                                </span>
+                              ) : (
+                                <table className="w-full text-left border-collapse text-[11px] bg-white border border-[#E2E6EC]">
+                                  <thead>
+                                    <tr className="border-b border-[#E2E6EC] text-slate-500">
+                                      <th className="py-1.5 px-3">{t('Код', 'Code', lang)}</th>
+                                      <th className="py-1.5 px-3">{t('Материал', 'Material', lang)}</th>
+                                      <th className="py-1.5 px-3 text-right">{t('Миқдор', 'Qty', lang)}</th>
+                                      <th className="py-1.5 px-3">{t('Ўлчов', 'Unit', lang)}</th>
+                                    </tr>
+                                  </thead>
+                                  <tbody className="divide-y divide-[#E2E6EC]">
+                                    {items.map((it, i) => (
+                                      <tr key={`${it.Код}-${i}`}>
+                                        <td className="py-1.5 px-3 font-mono text-slate-500">{it.Код}</td>
+                                        <td className="py-1.5 px-3 text-slate-900">{it.Номенклатура}</td>
+                                        <td className="py-1.5 px-3 text-right font-mono font-semibold text-slate-900">
+                                          {Number(it.Колво || 0).toLocaleString('en-US')}
+                                        </td>
+                                        <td className="py-1.5 px-3 text-slate-600">{it.ЕдИзм || '—'}</td>
+                                      </tr>
+                                    ))}
+                                  </tbody>
+                                </table>
+                              )}
+                            </td>
+                          </tr>
+                        )}
+                      </React.Fragment>
+                    );
+                  })}
               </tbody>
             </table>
           ) : usoTab === 'objects' ? (

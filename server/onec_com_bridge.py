@@ -261,6 +261,37 @@ def cmd_pull_snapshot(warehouse_name: str = "Центральный распре
             Т.Дата УБЫВ
         """,
     )
+    transfer_items_rows = _query_rows(
+        conn,
+        """
+        ВЫБРАТЬ ПЕРВЫЕ 800
+            Т.Ссылка.Номер КАК Номер,
+            Т.Номенклатура.Код КАК Код,
+            ПРЕДСТАВЛЕНИЕ(Т.Номенклатура) КАК Номенклатура,
+            ПРЕДСТАВЛЕНИЕ(Т.Номенклатура.ЕдиницаИзмерения) КАК ЕдИзм,
+            Т.Количество КАК Колво
+        ИЗ
+            Документ.ПеремещениеТоваров.Товары КАК Т
+        ГДЕ
+            НЕ Т.Ссылка.ПометкаУдаления
+            И Т.Ссылка.Проведен
+        УПОРЯДОЧИТЬ ПО
+            Т.Ссылка.Дата УБЫВ
+        """,
+    )
+    items_by_doc: dict[str, list[dict[str, Any]]] = {}
+    for item in transfer_items_rows:
+        doc_no = str(item.get("Номер") or "")
+        if not doc_no:
+            continue
+        items_by_doc.setdefault(doc_no, []).append({
+            "Код": item.get("Код") or "",
+            "Номенклатура": str(item.get("Номенклатура") or "").strip(),
+            "ЕдИзм": item.get("ЕдИзм") or "",
+            "Колво": item.get("Колво") or 0,
+        })
+    for tr in material_transfers:
+        tr["items"] = items_by_doc.get(str(tr.get("Номер") or ""), [])
     ks2_realizations = _query_rows(
         conn,
         """
