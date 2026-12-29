@@ -94,6 +94,7 @@ export function AiHubView({
 }: AiHubViewProps) {
   const [question, setQuestion] = useState('');
   const [answer, setAnswer] = useState<string | null>(null);
+  const [aiEngine, setAiEngine] = useState<string | null>(null);
   const [aiError, setAiError] = useState<string | null>(null);
   const [loadingAi, setLoadingAi] = useState(false);
   const [alertFilter, setAlertFilter] = useState<'OPEN' | 'ALL'>('OPEN');
@@ -128,11 +129,12 @@ export function AiHubView({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ question: trimmed, lang }),
       });
-      const data = await safeJson<{ answer?: string; error?: string }>(res);
+      const data = await safeJson<{ answer?: string; engine?: string; error?: string }>(res);
       if (!res.ok) {
         throw new Error(data.error || 'AI service returned an error.');
       }
       setAnswer(data.answer ?? '');
+      setAiEngine(data.engine ?? null);
     } catch (err) {
       setAiError(err instanceof Error ? err.message : 'Unable to reach AI analyst.');
     } finally {
@@ -150,11 +152,12 @@ export function AiHubView({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ lang }),
       });
-      const data = await safeJson<{ brief?: string; error?: string }>(res);
+      const data = await safeJson<{ brief?: string; engine?: string; error?: string }>(res);
       if (!res.ok) {
         throw new Error(data.error || 'Brief generation failed.');
       }
       setAnswer(data.brief ?? '');
+      setAiEngine(data.engine ?? null);
     } catch (err) {
       setAiError(err instanceof Error ? err.message : 'Unable to generate executive brief.');
     } finally {
@@ -244,7 +247,14 @@ export function AiHubView({
                 {aiError}
               </div>
             ) : answer ? (
-              renderFormattedAiText(answer)
+              <div>
+                {aiEngine && (
+                  <div className="mb-2 inline-block px-2 py-0.5 text-[10px] font-mono bg-slate-200/70 text-slate-700">
+                    engine: {aiEngine}
+                  </div>
+                )}
+                {renderFormattedAiText(answer)}
+              </div>
             ) : (
               <div className="text-slate-500">
                 {t(

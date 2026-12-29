@@ -271,16 +271,31 @@ function buildLocalAnalystFallback(
   ].join('\n');
 }
 
+export interface AiAnalysisResult {
+  text: string;
+  engine: 'python-ai-analyst' | 'gemini' | 'local-fallback';
+}
+
 export async function askFinancialAnalyst(
   question: string,
   db: ErpDatabase,
   summary: ErpSummary,
   lang: Lang
-): Promise<string> {
+): Promise<AiAnalysisResult> {
+  if (process.env.AI_PREFER_GEMINI !== 'true') {
+    const pyAnswer = await runPythonAiAnalyst(question, db, summary, lang);
+    if (pyAnswer) {
+      return { text: pyAnswer, engine: 'python-ai-analyst' };
+    }
+  }
+
   const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') {
     const pyAnswer = await runPythonAiAnalyst(question, db, summary, lang);
-    return pyAnswer ?? buildLocalAnalystFallback(question, db, summary, lang);
+    if (pyAnswer) {
+      return { text: pyAnswer, engine: 'python-ai-analyst' };
+    }
+    return { text: buildLocalAnalystFallback(question, db, summary, lang), engine: 'local-fallback' };
   }
 
   try {
@@ -312,12 +327,16 @@ export async function askFinancialAnalyst(
     const text = interaction.output_text?.trim();
     if (!text) {
       const pyAnswer = await runPythonAiAnalyst(question, db, summary, lang);
-      return pyAnswer ?? buildLocalAnalystFallback(question, db, summary, lang);
+      return pyAnswer
+        ? { text: pyAnswer, engine: 'python-ai-analyst' }
+        : { text: buildLocalAnalystFallback(question, db, summary, lang), engine: 'local-fallback' };
     }
-    return text;
+    return { text, engine: 'gemini' };
   } catch {
     const pyAnswer = await runPythonAiAnalyst(question, db, summary, lang);
-    return pyAnswer ?? buildLocalAnalystFallback(question, db, summary, lang);
+    return pyAnswer
+      ? { text: pyAnswer, engine: 'python-ai-analyst' }
+      : { text: buildLocalAnalystFallback(question, db, summary, lang), engine: 'local-fallback' };
   }
 }
 
@@ -325,7 +344,7 @@ export async function generateExecutiveBrief(
   db: ErpDatabase,
   summary: ErpSummary,
   lang: Lang
-): Promise<string> {
+): Promise<AiAnalysisResult> {
   const question =
     lang === 'uz'
       ? 'Бугунги кун учун CFO ва бўлим бошлиғи ўринбосарига қисқа молиявий дайжест тузинг: (1) энг катта 3 та хавф ва суммаси, (2) объектлар бўйича таннарх оғиши, (3) зудлик билан қабул қилиниши керак бўлган 3 та қарор.'

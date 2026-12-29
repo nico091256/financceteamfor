@@ -926,13 +926,13 @@ app.post('/api/ai/ask', async (req, res) => {
   try {
     const db = await getDbAsync();
     const summary = buildSummary(db);
-    const answer = await askFinancialAnalyst(
+    const result = await askFinancialAnalyst(
       parsed.data.question,
       db,
       summary,
       parsed.data.lang as Lang
     );
-    res.json({ answer });
+    res.json({ answer: result.text, engine: result.engine });
   } catch (err) {
     const message = err instanceof Error ? err.message : 'AI analysis failed.';
     res.status(503).json({ error: message });
@@ -944,8 +944,8 @@ app.post('/api/ai/brief', async (req, res) => {
   try {
     const db = await getDbAsync();
     const summary = buildSummary(db);
-    const brief = await generateExecutiveBrief(db, summary, lang);
-    res.json({ brief });
+    const result = await generateExecutiveBrief(db, summary, lang);
+    res.json({ brief: result.text, engine: result.engine });
   } catch (err) {
     const message = err instanceof Error ? err.message : 'AI brief generation failed.';
     res.status(503).json({ error: message });
