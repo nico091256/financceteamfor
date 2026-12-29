@@ -91,6 +91,7 @@ export function MaterialsView({
   const [usoSearch, setUsoSearch] = useState('');
   const [usoTab, setUsoTab] = useState<'stock' | 'objects' | 'transfers'>('transfers');
   const [expandedTransferNo, setExpandedTransferNo] = useState<string | null>(null);
+  const [showAllUso, setShowAllUso] = useState(false);
   const [pullingUso, setPullingUso] = useState(false);
 
   useEffect(() => {
@@ -159,7 +160,7 @@ export function MaterialsView({
         }),
       });
       if (!res.ok) {
-        const err = await res.json();
+        const err = await safeJson<{ error?: string }>(res);
         throw new Error(err.error || 'Material request failed.');
       }
       await onRefresh();
@@ -179,7 +180,7 @@ export function MaterialsView({
         body: JSON.stringify({ approved_quantity: qty, note }),
       });
       if (!res.ok) {
-        const err = await res.json();
+        const err = await safeJson<{ error?: string }>(res);
         throw new Error(err.error || 'Material approval failed.');
       }
       await onRefresh();
@@ -563,7 +564,7 @@ export function MaterialsView({
                       (obj.Группа ?? '').toLowerCase().includes(q)
                     );
                   })
-                  .slice(0, 100)
+                  .slice(0, showAllUso ? undefined : 100)
                   .map((obj, idx) => (
                     <tr key={`${obj.Наименование}-${idx}`} className="hover:bg-slate-50/70">
                       <td className="py-2 px-4 font-mono text-[11px] text-slate-400">{idx + 1}</td>
@@ -595,7 +596,7 @@ export function MaterialsView({
                     (item.Код ?? '').toLowerCase().includes(q)
                   );
                 })
-                .slice(0, 60)
+                .slice(0, showAllUso ? undefined : 60)
                 .map((item, idx) => (
                   <tr key={`${item.Код}-${idx}`} className="hover:bg-slate-50/70">
                     <td className="py-2 px-4 font-mono text-[11px] text-slate-500 whitespace-nowrap">
@@ -618,6 +619,24 @@ export function MaterialsView({
           </table>
           )}
         </div>
+        {(usoTab === 'objects' || usoTab === 'stock') && (
+          <div className="px-5 py-2.5 border-t border-[#E2E6EC] bg-[#F6F7F9] flex items-center justify-between text-xs">
+            <span className="text-slate-500">
+              {showAllUso
+                ? t('Барча сатрлар кўрсатилмоқда', 'Showing all rows', lang)
+                : t('Тезкор кўриш режими (илк сатрлар)', 'Quick view (initial rows)', lang)}
+            </span>
+            <button
+              type="button"
+              onClick={() => setShowAllUso((v) => !v)}
+              className="font-medium text-[#0F2942] hover:underline"
+            >
+              {showAllUso
+                ? t('Қисқартириш', 'Show less', lang)
+                : t('Ҳаммасини кўрсатиш', 'Show all rows', lang)}
+            </button>
+          </div>
+        )}
       </section>
     </div>
   );

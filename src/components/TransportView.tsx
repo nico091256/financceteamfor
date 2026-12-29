@@ -7,6 +7,7 @@ import {
   formatUZS,
 } from '../utils/erpRules';
 import { t } from '../utils/i18n';
+import { safeJson } from '../utils/api';
 import { StatusText } from './StatusText';
 
 interface TransportViewProps {
@@ -61,7 +62,7 @@ export function TransportView({
         }),
       });
       if (!res.ok) {
-        const err = await res.json();
+        const err = await safeJson<{ error?: string }>(res);
         throw new Error(err.error || 'Transport request failed.');
       }
       await onRefresh();
@@ -79,7 +80,7 @@ export function TransportView({
         method: 'PATCH',
       });
       if (!res.ok) {
-        const err = await res.json();
+        const err = await safeJson<{ error?: string }>(res);
         throw new Error(err.error || 'Action failed.');
       }
       await onRefresh();

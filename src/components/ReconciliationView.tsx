@@ -103,7 +103,7 @@ export function ReconciliationView({
         body: JSON.stringify({ status }),
       });
       if (!res.ok) {
-        const err = await res.json();
+        const err = await safeJson<{ error?: string }>(res);
         throw new Error(err.error || 'Failed to update reconciliation status.');
       }
       await onRefresh();

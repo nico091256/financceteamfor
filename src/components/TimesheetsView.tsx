@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
 import { Download, FileSpreadsheet, Upload } from 'lucide-react';
-import * as XLSX from 'xlsx';
 import type { ErpDatabase, Lang, ShiftType } from '../types/erp';
 import { safeJson } from '../utils/api';
 import { calculateFotTotal, formatUZS } from '../utils/erpRules';
@@ -21,9 +20,12 @@ interface ParsedExcelRow {
   note?: string;
 }
 
-function normalizeExcelDate(raw: unknown): string {
+function normalizeExcelDate(
+  raw: unknown,
+  parseDateCode: (v: number) => { y: number; m: number; d: number } | null
+): string {
   if (typeof raw === 'number' && raw > 20000) {
-    const parsed = XLSX.SSF.parse_date_code(raw);
+    const parsed = parseDateCode(raw);
     if (parsed) {
       const m = String(parsed.m).padStart(2, '0');
       const d = String(parsed.d).padStart(2, '0');
@@ -91,7 +93,8 @@ export function TimesheetsView({
   const [importingExcel, setImportingExcel] = useState(false);
   const [importNotice, setImportNotice] = useState<string | null>(null);
 
-  function handleDownloadTemplate() {
+  async function handleDownloadTemplate() {
+    const XLSX = await import('xlsx');
     const sampleObjects = db.projects_objects.slice(0, 3);
     const today = new Date().toISOString().slice(0, 10);
     const templateRows = (sampleObjects.length > 0 ? sampleObjects : [{ name: '21 сонли мехрибонлик уйи' }]).map(
@@ -120,6 +123,7 @@ export function TimesheetsView({
     setImportNotice(null);
     setExcelFileName(file.name);
     try {
+      const XLSX = await import('xlsx');
       const buf = await file.arrayBuffer();
       const wb = XLSX.read(buf, { type: 'array' });
       const firstSheet = wb.SheetNames[0];
@@ -155,7 +159,7 @@ export function TimesheetsView({
             brigadir_name:
               String(pickField(r, ['бригадир', 'brigadir', 'мастер', 'масъул']) ?? 'HR Excel Import').trim() ||
               'HR Excel Import',
-            date: normalizeExcelDate(pickField(r, ['сана', 'дата', 'sana', 'date'])),
+            date: normalizeExcelDate(pickField(r, ['сана', 'дата', 'sana', 'date']), XLSX.SSF.parse_date_code),
             shift_type: normalizeShift(pickField(r, ['смена', 'smena', 'shift'])),
             hours_per_worker: Math.max(1, Number(pickField(r, ['соат', 'часы', 'soat', 'hours']) ?? 8) || 8),
             avg_hourly_rate: Math.max(

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { Lang } from '../types/erp';
+import { safeJson } from '../utils/api';
 import { t } from '../utils/i18n';
 
 interface SpecJson {
@@ -51,7 +52,7 @@ export function ArchitectureView({ lang }: ArchitectureViewProps) {
     fetch('/api/spec')
       .then((res) => {
         if (!res.ok) throw new Error('Failed to load specification.');
-        return res.json();
+        return safeJson<SpecJson>(res);
       })
       .then((json: SpecJson) => setSpec(json))
       .catch((err) => setError(err instanceof Error ? err.message : 'Error loading spec.'));

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { ErpDatabase, Lang } from '../types/erp';
 import { calculateRbpWriteoff, formatUZS } from '../utils/erpRules';
+import { safeJson } from '../utils/api';
 import { labelStatus, t } from '../utils/i18n';
 import { StatusText } from './StatusText';
 
@@ -35,7 +36,7 @@ export function RbpView({
     try {
       const res = await fetch(url, { method });
       if (!res.ok) {
-        const err = await res.json();
+        const err = await safeJson<{ error?: string }>(res);
         throw new Error(err.error || 'RBP action failed.');
       }
       await onRefresh();

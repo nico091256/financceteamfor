@@ -38,6 +38,53 @@ const QUICK_PROMPTS = {
   ],
 };
 
+function renderInlineBold(text: string): React.ReactNode[] {
+  const parts = text.split(/(\*\*[^*]+\*\*)/g);
+  return parts.map((part, i) =>
+    part.startsWith('**') && part.endsWith('**') ? (
+      <strong key={i} className="font-semibold text-slate-900">
+        {part.slice(2, -2)}
+      </strong>
+    ) : (
+      part
+    )
+  );
+}
+
+function renderFormattedAiText(text: string): React.ReactNode {
+  return (
+    <div className="space-y-1.5">
+      {text.split('\n').map((rawLine, idx) => {
+        const line = rawLine.trim();
+        if (!line) return <div key={idx} className="h-1.5" />;
+        if (line.startsWith('### ')) {
+          return (
+            <h3 key={idx} className="text-xs font-bold text-[#0F2942] uppercase tracking-wide pt-1">
+              {renderInlineBold(line.slice(4))}
+            </h3>
+          );
+        }
+        if (line.startsWith('## ')) {
+          return (
+            <h3 key={idx} className="text-sm font-bold text-[#0F2942] pt-1">
+              {renderInlineBold(line.slice(3))}
+            </h3>
+          );
+        }
+        if (line.startsWith('- ')) {
+          return (
+            <div key={idx} className="pl-3 flex gap-1.5">
+              <span className="text-slate-400">•</span>
+              <span>{renderInlineBold(line.slice(2))}</span>
+            </div>
+          );
+        }
+        return <p key={idx}>{renderInlineBold(line)}</p>;
+      })}
+    </div>
+  );
+}
+
 export function AiHubView({
   db,
   summary,
@@ -197,7 +244,7 @@ export function AiHubView({
                 {aiError}
               </div>
             ) : answer ? (
-              answer
+              renderFormattedAiText(answer)
             ) : (
               <div className="text-slate-500">
                 {t(
