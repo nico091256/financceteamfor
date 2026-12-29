@@ -1,5 +1,54 @@
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
 import { GoogleGenAI } from '@google/genai';
 import type { ErpDatabase, ErpSummary, Lang } from '../src/types/erp';
+
+export async function runPythonAiAnalyst(
+  question: string,
+  db: ErpDatabase,
+  summary: ErpSummary,
+  lang: Lang
+): Promise<string | null> {
+  const pythonExe = path.resolve(process.cwd(), '.venv', 'Scripts', 'python.exe');
+  const scriptPath = path.resolve(process.cwd(), 'server', 'python_ai_analyst.py');
+  if (!fs.existsSync(pythonExe) || !fs.existsSync(scriptPath)) {
+    return null;
+  }
+
+  return new Promise((resolve) => {
+    const child = spawn(pythonExe, [scriptPath], { windowsHide: true });
+    let stdout = '';
+    const timer = setTimeout(() => {
+      child.kill();
+      resolve(null);
+    }, 6000);
+
+    child.stdout.on('data', (chunk: Buffer) => {
+      stdout += chunk.toString('utf-8');
+    });
+    child.on('error', () => {
+      clearTimeout(timer);
+      resolve(null);
+    });
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      if (code !== 0 || !stdout.trim()) {
+        resolve(null);
+        return;
+      }
+      try {
+        const parsed = JSON.parse(stdout) as { ok?: boolean; answer?: string };
+        resolve(parsed.ok && parsed.answer ? parsed.answer : null);
+      } catch {
+        resolve(null);
+      }
+    });
+
+    child.stdin.write(JSON.stringify({ db, summary, question, lang }));
+    child.stdin.end();
+  });
+}
 
 let cachedClient: GoogleGenAI | null = null;
 
@@ -230,7 +279,8 @@ export async function askFinancialAnalyst(
 ): Promise<string> {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') {
-    return buildLocalAnalystFallback(question, db, summary, lang);
+    const pyAnswer = await runPythonAiAnalyst(question, db, summary, lang);
+    return pyAnswer ?? buildLocalAnalystFallback(question, db, summary, lang);
   }
 
   try {
@@ -261,11 +311,13 @@ export async function askFinancialAnalyst(
 
     const text = interaction.output_text?.trim();
     if (!text) {
-      return buildLocalAnalystFallback(question, db, summary, lang);
+      const pyAnswer = await runPythonAiAnalyst(question, db, summary, lang);
+      return pyAnswer ?? buildLocalAnalystFallback(question, db, summary, lang);
     }
     return text;
   } catch {
-    return buildLocalAnalystFallback(question, db, summary, lang);
+    const pyAnswer = await runPythonAiAnalyst(question, db, summary, lang);
+    return pyAnswer ?? buildLocalAnalystFallback(question, db, summary, lang);
   }
 }
 

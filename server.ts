@@ -26,7 +26,7 @@ import {
   saveDbAsync,
   withErpTransaction,
 } from './server/store';
-import { askFinancialAnalyst, generateExecutiveBrief } from './server/gemini';
+import { askFinancialAnalyst, generateExecutiveBrief, runPythonAiAnalyst } from './server/gemini';
 import {
   attachAuthUser,
   DEMO_ACCOUNTS,
@@ -950,6 +950,19 @@ app.post('/api/ai/brief', async (req, res) => {
     const message = err instanceof Error ? err.message : 'AI brief generation failed.';
     res.status(503).json({ error: message });
   }
+});
+
+app.post('/api/ai/python-audit', async (req, res) => {
+  const lang: Lang = req.body?.lang === 'en' ? 'en' : 'uz';
+  const question = typeof req.body?.question === 'string' ? req.body.question : '';
+  const db = await getDbAsync();
+  const summary = buildSummary(db);
+  const answer = await runPythonAiAnalyst(question, db, summary, lang);
+  if (!answer) {
+    res.status(503).json({ error: 'Python AI analyst (.venv) is not available in this environment.' });
+    return;
+  }
+  res.json({ engine: 'python-ai-analyst', answer });
 });
 
 // ---------- 9. 1C ACCOUNTING CSV EXPORT & REST WEB-SERVICE ----------
